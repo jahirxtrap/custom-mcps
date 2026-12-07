@@ -353,3 +353,82 @@ def test_find_comments_counts_a_tree_and_skips_vendored(tmp_path):
     assert report["comment_count"] == 1 and report["comment"][0]["file"] == "a.py"
     assert report["doc_repeats_name_count"] == 1 and report["doc_repeats_name"][0]["name"] == "buildRow"
     assert report["doc_lines_count"] == 0 and report["doc_rationale_count"] == 0
+
+
+def test_review_text_leaves_migration_markers_alone():
+    dbmate = "-- migrate:up\ncreate table item (id bigint);\n\n-- migrate:down\ndrop table item;\n"
+    assert review_text(dbmate, ".sql") == []
+    goose = "-- +goose Up\n-- +goose StatementBegin\nselect 1;\n-- +goose StatementEnd\n-- +goose Down\n"
+    assert review_text(goose, ".sql") == []
+    liquibase = "--liquibase formatted sql\n--changeset jahir:1\ncreate table t (id int);\n--rollback drop table t;\n"
+    assert review_text(liquibase, ".sql") == []
+    assert [item["line"] for item in review_text("-- migrate:up\n-- the slow one\nselect 1;\n", ".sql")] == [2]
+
+
+def test_review_text_leaves_tool_pragmas_alone_in_every_family():
+    tsx = (
+        "/* eslint-disable react-hooks/set-state-in-effect */\n"
+        "{/* eslint-disable-next-line @next/next/no-img-element */}\n"
+        "/* global window */\n"
+        "/* istanbul ignore next */\n"
+        "/*! preserved banner */\n"
+        "// @vitest-environment jsdom\n"
+        "/** @type {import('next').NextConfig} */\n"
+        "const nextConfig = {};\n"
+        "// SPDX-License-Identifier: MIT\n"
+        "//# sourceMappingURL=app.js.map\n"
+        "// a real comment\n"
+    )
+    assert [item["text"] for item in review_text(tsx, ".tsx")] == ["// a real comment"]
+    assert [item["text"] for item in review_text("/* global background */\na { color: red; }\n", ".css")] == [
+        "/* global background */"
+    ]
+    python = "x = 1  # pyright: ignore[reportUnknownMemberType]\ny = 2  # nosec\n# %%\nz = 3  # real\n"
+    assert [item["line"] for item in review_text(python, ".py")] == [4]
+    gdscript = "# gdlint: disable=max-line-length\n#warning-ignore-all:return_value_discarded\n# real\nvar a = 1\n"
+    assert [item["line"] for item in review_text(gdscript, ".gd")] == [3]
+
+
+def test_review_text_reads_pep723_metadata_as_data():
+    script = (
+        "# /// script\n"
+        "# requires-python = \">=3.11\"\n"
+        "# dependencies = [\n"
+        "#   \"requests\",\n"
+        "# ]\n"
+        "# ///\n"
+        "import requests\n"
+        "# real comment\n"
+    )
+    assert [item["line"] for item in review_text(script, ".py")] == [8]
+
+
+def test_review_text_skips_generated_files_but_not_files_that_mention_generation():
+    next_env = (
+        '/// <reference types="next" />\nimport "./.next/types/routes.d.ts";\n\n'
+        "// NOTE: This file should not be edited\n// see https://nextjs.org/docs for more information.\n"
+    )
+    assert review_text(next_env, ".ts") == []
+    assert review_text("# Auto-generated API stub. Do not edit.\n# comment\nvar a = 1\n", ".gd") == []
+    header = "/**\n * Generated from manifest.py\n * Do not edit manually.\n */\nexport const a = 1;\n"
+    assert review_text(header, ".ts") == []
+    script = '#!/usr/bin/env python3\n"""\nCreate a migration file with auto-generated timestamp ID.\n"""\n# real\n'
+    assert [item["kind"] for item in review_text(script, ".py")] == ["comment"]
+
+
+def test_review_text_reads_go_doc_and_svelte_component_as_docstrings():
+    go = (
+        "// ReadTokens reads the tokens.\n"
+        "func ReadTokens() {}\n\n"
+        "// Package loader scans mods.\n"
+        "// It reads every loader.\n"
+        "package loader\n\n"
+        "// stray note\n\n"
+        "var x = 1\n"
+    )
+    found = review_text(go, ".go")
+    assert [(item["line"], item["kind"]) for item in found] == [
+        (1, "doc_repeats_name"), (4, "doc_lines"), (8, "comment"),
+    ]
+    svelte = "<!-- @component Row of the device list. -->\n<!-- section -->\n<div></div>\n"
+    assert [(item["line"], item["kind"]) for item in review_text(svelte, ".svelte")] == [(2, "comment")]

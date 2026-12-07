@@ -148,9 +148,11 @@ tools look at the real code and history. Read-only.
 - **find_duplication** surfaces repeated blocks to unify (DRY): occurrences per file and the
   largest blocks, with a `detail` switch for the full list. **find_format** cuts its lists the same
   way and keeps every count complete.
-- **find_comments** finds what the no-comments rule forbids: every comment line or block, directives
-  excepted, and the docstrings that run over one line or 100 characters, only repeat the name they
-  describe or carry rationale. Python is read with its tokenizer and ast; `//`, `/* */`, `<!-- -->`, `--` and `#`
+- **find_comments** finds what the no-comments rule forbids: every comment line or block, except what a
+  tool reads (linter pragmas in line or block form, SQL migration markers such as dbmate's
+  `-- migrate:up`, PEP 723 metadata, JSDoc type annotations) and except generated files, and the
+  docstrings that run over one line or 100 characters, only repeat the name they describe or carry
+  rationale. Python is read with its tokenizer and ast; `//`, `/* */`, `<!-- -->`, `--` and `#`
   families by line. The same detector runs from a `PostToolUse` hook after every `Edit` or `Write`:
   when the edit introduced comments it answers with the lines and the rule, otherwise it stays silent.
 

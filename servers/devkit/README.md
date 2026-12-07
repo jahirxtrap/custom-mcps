@@ -38,9 +38,16 @@ comments, so the notice is rare by construction. It warns and does not block: th
 by the next edit.
 
 What counts as a comment is syntax, not intent: a line or block starting with the family's marker
-(`#`, `//`, `/* */`, `<!-- -->`, `--`), minus directives (`# noqa`, `# type:`, `// @ts-expect-error`,
-shebangs, Rust attributes, C preprocessor, `-- name:`). A docstring is what sits on a definition
-(`"""…"""`, `/** … */`, `///`, `##` in GDScript) and is allowed, so only its form is checked: over
+(`#`, `//`, `/* */`, `<!-- -->`, `--`), minus what a tool reads. That covers linter and type-checker
+pragmas in line and block form (`# noqa`, `# pyright:`, `# nosec`, `# gdlint:`, `/* eslint-disable */`,
+`{/* eslint-disable-next-line */}`, `/* istanbul ignore */`, `// @ts-expect-error`, `// NOLINT`, `// ktlint-`),
+SQL migration markers (dbmate `-- migrate:up`, goose `-- +goose`, sql-migrate, Liquibase, Atlas,
+sqlc `-- name:`), PEP 723 script metadata (`# /// script`), JSDoc type annotations
+(`/** @type {…} */`), notebook cells (`# %%`), shebangs, Rust attributes, C preprocessor, SPDX lines,
+source-map comments and `/*! … */` banners. A file whose header says it is generated (`@generated`,
+`DO NOT EDIT`, `should not be edited`) is not read at all. A docstring is what sits on a definition
+(`"""…"""`, `/** … */`, `///`, `##` in GDScript, a `//` block right above a Go declaration, a Svelte
+`<!-- @component -->`) and is allowed, so only its form is checked: over
 one line, over 100 characters (one line with no cap is no rule; measured on real code the median is
 78 and the ninetieth percentile 103), every word already in the name it describes, or rationale
 words (because, so that, to avoid, workaround, TODO). The docstring of a decorated Python definition is data for the decorator
