@@ -4,13 +4,14 @@ from __future__ import annotations
 import shutil
 import subprocess
 import sys
+import sysconfig
 import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CLAUDE = shutil.which("claude") or "claude"
-WIN = sys.platform.startswith("win")
-SCRIPTS = ROOT / ".venv" / ("Scripts" if WIN else "bin")
+VENV = str(ROOT / ".venv")
+SCRIPTS = sysconfig.get_path("scripts", scheme="venv", vars={"base": VENV, "platbase": VENV})
 
 
 def entry_points() -> list[str]:
@@ -22,9 +23,9 @@ def entry_points() -> list[str]:
 
 
 def server_command(entry: str) -> list[str]:
-    exe = SCRIPTS / (f"{entry}.exe" if WIN else entry)
-    if exe.exists():
-        return [str(exe)]
+    exe = shutil.which(entry, path=SCRIPTS)
+    if exe:
+        return [exe]
     return ["uv", "run", "--no-sync", "--project", str(ROOT), entry]
 
 

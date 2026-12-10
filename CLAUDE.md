@@ -35,7 +35,7 @@ custom-mcps/                      # uv workspace root (virtual project, package 
   servers its work needs, pinned to a version and configured through `userConfig`
   (`${user_config.*}`): study brings `openalex` (npx) and `semantic-scholar` (uvx). A plugin may
   ship hooks in `hooks/hooks.json`, in exec form (`command` + `args`, no shell) so they run the
-  same on Windows and Linux: devkit prints its core conventions at `SessionStart` through
+  same on every system: devkit prints its core conventions at `SessionStart` through
   `uv run --no-project ... python ${CLAUDE_PLUGIN_ROOT}/hooks/digest.py`, which renders the same
   data the tool serves, and its `PostToolUse` hook on `Edit|Write|MultiEdit` (`hooks/comments.py`)
   answers `{"decision": "block", "reason": ...}` only when the edit introduced comments, running the

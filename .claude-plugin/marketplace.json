@@ -33,7 +33,7 @@
     {
       "name": "modkit",
       "description": "Inspect and validate multiloader Minecraft mod workspaces (Fabric, Forge, NeoForge): list, inspect, loader sync, structure and JSON checks.",
-      "version": "0.2.2",
+      "version": "0.2.3",
       "source": "./servers/modkit",
       "category": "Development",
       "tags": ["mcp", "minecraft", "modding", "multiloader"]
@@ -57,7 +57,7 @@
     {
       "name": "study",
       "description": "Academic study work by data: anti-AI writing checks, grammar check through LanguageTool, editable Word and PowerPoint on the institution's template, APA citations, reference links checked with an archived fallback, concept maps, typeset PDFs and decks, free-image sourcing, multi-area workspaces.",
-      "version": "0.5.3",
+      "version": "0.5.4",
       "source": "./servers/study",
       "category": "Productivity",
       "tags": ["mcp", "study", "writing", "citations"]

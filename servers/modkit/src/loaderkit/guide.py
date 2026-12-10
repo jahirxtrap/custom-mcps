@@ -59,7 +59,7 @@ registries, capabilities) is NOT in it. Do both:
    "<project>/neoforge/build/moddev/artifacts/minecraft-patched-<neoforge>-merged.jar") -> patched MC.
 2. Add the NeoForge API from its PURE sources jar (javadoc + param names, better than the universal):
    ~/.gradle/caches/modules-2/files-2.1/net.neoforged/neoforge/<neoforge>/<hash>/neoforge-<neoforge>-sources.jar
-   DEST=~/AppData/Roaming/minecraft-dev-mcp/decompiled-mods/neoforge/<mc>/mojmap
+   DEST=<the folder step 1 decompiled into: minecraft-dev-mcp's data dir, decompiled-mods/neoforge/<mc>/mojmap>
    (cd "$DEST" && jar xf "<sources.jar>" net/neoforged)   it is 100% net.neoforged, won't clobber MC
 3. index_mod(modId="neoforge", modVersion="<mc>", mapping="mojmap", force=true) to rebuild the index.
 4. Verify: search_mod_code for "PayloadRegistrar|RegisterPayloadHandlersEvent" must return hits."""
