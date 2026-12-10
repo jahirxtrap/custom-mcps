@@ -1,6 +1,6 @@
 {
   "name": "uikit",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Interface design measured, not argued: design tokens, the color pairs the code really uses, WCAG contrast, and a mockup checked against the design the app's code uses and packed into one self-contained file.",
   "author": {
     "name": "jahirtrap",

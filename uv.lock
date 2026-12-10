@@ -1896,7 +1896,7 @@ wheels = [
 
 [[package]]
 name = "uikit-mcp"
-version = "0.4.0"
+version = "0.4.1"
 source = { editable = "servers/uikit" }
 dependencies = [
     { name = "fastmcp" },

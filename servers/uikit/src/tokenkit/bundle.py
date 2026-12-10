@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import bisect
+import os
 import re
 import urllib.parse
 import urllib.request
@@ -10,6 +11,7 @@ from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
+from xml.etree import ElementTree
 
 from .fetch import FetchError, fetch
 
@@ -31,7 +33,6 @@ _NOUNS = {
     "asset": "a font or an image",
 }
 _SKIP = ("data:", "javascript:", "about:", "blob:", "mailto:", "tel:")
-_WINDOWS_PATH = re.compile(r"^[A-Za-z]:[\\/]")
 _HINTS = {"preconnect", "dns-prefetch", "preload", "prefetch", "modulepreload", "prerender"}
 _ICON_RELS = {"icon", "apple-touch-icon", "apple-touch-icon-precomposed", "mask-icon"}
 _NAVIGATION = {"a", "area", "form", "base"}
@@ -49,7 +50,21 @@ _FONT_FACE = re.compile(r"@font-face\s*\{[^}]*\}", re.IGNORECASE)
 _UNICODE_RANGE = re.compile(r"unicode-range\s*:\s*([^;}]+)", re.IGNORECASE)
 _LAYER = re.compile(r"\blayer(?:\(([^)]*)\))?", re.IGNORECASE)
 _SUPPORTS = re.compile(r"\bsupports\(((?:[^()]|\([^()]*\))*)\)", re.IGNORECASE)
-_SVG_ROOT = re.compile(r"<svg\b[^>]*>(.*)</svg\s*>", re.IGNORECASE | re.DOTALL)
+_SVG_NS = "http://www.w3.org/2000/svg"
+_XLINK_NS = "http://www.w3.org/1999/xlink"
+_SVG_TAGS = {
+    "svg", "g", "a", "defs", "symbol", "use", "path", "circle", "ellipse", "line", "polyline", "polygon", "rect",
+    "text", "tspan", "textPath", "title", "desc", "linearGradient", "radialGradient", "stop", "clipPath", "mask",
+    "pattern", "marker", "filter", "feBlend", "feColorMatrix", "feComponentTransfer", "feComposite",
+    "feConvolveMatrix", "feDiffuseLighting", "feDisplacementMap", "feDistantLight", "feDropShadow", "feFlood",
+    "feFuncA", "feFuncB", "feFuncG", "feFuncR", "feGaussianBlur", "feMerge", "feMergeNode", "feMorphology",
+    "feOffset", "fePointLight", "feSpecularLighting", "feSpotLight", "feTile", "feTurbulence",
+}
+_NETWORK_PATH = "network:"
+_NOT_LOCAL = "unsupported:"
+_DTD = re.compile(rb"<!(?:DOCTYPE|ENTITY)", re.IGNORECASE)
+ElementTree.register_namespace("", _SVG_NS)
+ElementTree.register_namespace("xlink", _XLINK_NS)
 _DYNAMIC = re.compile(
     r"(?<![\w$])(?P<call>fetch|import|importScripts)\s*\(|\bnew\s+(?P<worker>(?:Shared)?Worker)\s*\(|"
     r"\b(?P<xhr>XMLHttpRequest)\b"
@@ -203,6 +218,40 @@ def _covers(codepoints: list[int], ranges: list[tuple[int, int]]) -> bool:
     return False
 
 
+def _scrub(element: ElementTree.Element, removed: list[str]) -> None:
+    for child in list(element):
+        tag = child.tag if isinstance(child.tag, str) else ""
+        local = tag.rsplit("}", 1)[-1]
+        if not tag.startswith(f"{{{_SVG_NS}}}") or local not in _SVG_TAGS:
+            removed.append(f"<{local or 'node'}>")
+            element.remove(child)
+            continue
+        for name in list(child.attrib):
+            attribute = name.rsplit("}", 1)[-1].lower()
+            value = child.attrib[name].strip()
+            if attribute.startswith("on") or (attribute == "href" and not value.startswith("#")):
+                removed.append(f"{attribute}=")
+                del child.attrib[name]
+        _scrub(child, removed)
+
+
+def _sprite_markup(data: bytes) -> tuple[str, set[str], list[str]] | None:
+    """A sprite's drawable elements, its ids and what was stripped; scripts, handlers and DTDs never pass."""
+    if _DTD.search(data):
+        return None
+    try:
+        root = ElementTree.fromstring(data)
+    except ElementTree.ParseError:
+        return None
+    if root.tag != f"{{{_SVG_NS}}}svg":
+        return None
+    removed: list[str] = []
+    _scrub(root, removed)
+    ids = {element.get("id") for element in root.iter() if element.get("id")}
+    markup = "".join(ElementTree.tostring(child, encoding="unicode") for child in root)
+    return markup, ids, removed
+
+
 def _wrap(css: str, condition: str) -> str:
     rest = condition.strip()
     layer = _LAYER.search(rest)
@@ -344,20 +393,38 @@ class _Loader:
         self.cache: dict[str, tuple[bytes, str, str, str] | str] = {}
 
     def locate(self, ref: str, base: str) -> str:
-        value = ref.strip()
+        value = ref.strip().replace("\\", "/")
         if value.startswith("//"):
             return f"https:{value}"
-        if value.lower().startswith(("http://", "https://")):
+        parts = urllib.parse.urlsplit(value)
+        scheme = parts.scheme.lower()
+        if scheme in ("http", "https"):
             return value
-        if value.lower().startswith("file:"):
-            return str(Path(urllib.request.url2pathname(urllib.parse.urlsplit(value).path)).resolve())
         if _remote(base):
             return urllib.parse.urljoin(base, value)
-        if _WINDOWS_PATH.match(value):
-            return str(Path(value).resolve())
-        path = urllib.parse.unquote(urllib.parse.urlsplit(value).path)
-        anchor = self.root if path.startswith("/") else Path(base).parent
-        return str((anchor / path.lstrip("/")).resolve())
+        if scheme == "file":
+            if parts.netloc and parts.netloc.lower() != "localhost":
+                return _NETWORK_PATH + value
+            return os.path.normpath(urllib.request.url2pathname(parts.path))
+        if scheme:
+            return _NOT_LOCAL + value
+        path = urllib.parse.unquote(parts.path)
+        anchor = str(self.root) if path.startswith("/") else os.path.dirname(base)
+        return os.path.normpath(os.path.join(anchor, path.lstrip("/")))
+
+    def inside(self, location: str) -> tuple[Path | None, str]:
+        """The local file a location names, checked by its text before the disk is ever touched."""
+        if location.startswith(_NETWORK_PATH):
+            return None, "a network path"
+        if location.startswith(_NOT_LOCAL):
+            return None, "not a local path"
+        candidate = Path(location)
+        if not candidate.is_absolute() or not candidate.is_relative_to(self.root):
+            return None, "outside the mockup's folder"
+        resolved = candidate.resolve()
+        if not resolved.is_relative_to(self.root):
+            return None, "outside the mockup's folder"
+        return resolved, ""
 
     def _read(self, location: str) -> tuple[bytes, str, str, str] | str:
         if _remote(location):
@@ -368,9 +435,9 @@ class _Loader:
             except FetchError as error:
                 return str(error)
             return data, served, final, "remote"
-        path = Path(location)
-        if not path.is_relative_to(self.root):
-            return "outside the mockup's folder"
+        path, reason = self.inside(location)
+        if path is None:
+            return reason
         if not path.is_file():
             return "not found"
         return path.read_bytes(), "", location, "local"
@@ -485,7 +552,8 @@ class _Page:
         self.name = source.name
         self.edits: list[tuple[int, int, str]] = []
         self.tail: list[str] = []
-        self.sprites: dict[str, str] = {}
+        self.sprites: dict[str, tuple[str, set[str]]] = {}
+        self.sheet: dict[str, str] = {}
         self.sprite_anchor: int | None = None
 
     def line(self, index: int) -> int:
@@ -502,9 +570,9 @@ class _Page:
                 self.edits.append((start, end, _guard(self.bundler.css(self.text[start:end], self.base), "style")))
             else:
                 self._attributes(tag)
-        if self.sprites:
+        if self.sheet:
             anchor = self.scan.body_open if self.scan.body_open is not None else self.sprite_anchor
-            self.edits.append((anchor, anchor, _SPRITE_SHEET.format("".join(self.sprites.values()))))
+            self.edits.append((anchor, anchor, _SPRITE_SHEET.format("".join(self.sheet.values()))))
         if self.tail:
             anchor = self.scan.body_close if self.scan.body_close is not None else len(self.text)
             self.edits.append((anchor, anchor, "".join(self.tail)))
@@ -541,13 +609,26 @@ class _Page:
             self.report.warn(self.name, self.line(tag.start), "<use> names a whole file, not a symbol", value)
             return None
         asset = self.loader.load(ref, self.base, "sprite")
-        inner = _SVG_ROOT.search(asset.data.decode("utf-8", "replace")) if asset else None
-        if asset is None or inner is None or f'id="{fragment}"' not in inner.group(1):
-            if asset is not None:
-                self.report.fail(asset.location, f"no #{fragment} in the sprite")
+        if asset is None:
             self.report.kept.add(value)
             return None
-        self.sprites.setdefault(asset.location, inner.group(1))
+        if asset.location not in self.sprites:
+            cleaned = _sprite_markup(asset.data)
+            if cleaned is None:
+                self.report.fail(asset.location, "not a well-formed SVG without a DTD")
+                self.report.kept.add(value)
+                return None
+            markup, ids, removed = cleaned
+            self.sprites[asset.location] = (markup, ids)
+            if removed:
+                reason = f"removed from the sprite before inlining: {', '.join(sorted(set(removed)))}"
+                self.report.warn(self.report.label(asset.location), 1, reason)
+        markup, ids = self.sprites[asset.location]
+        if fragment not in ids:
+            self.report.fail(asset.location, f"no #{fragment} in the sprite")
+            self.report.kept.add(value)
+            return None
+        self.sheet.setdefault(asset.location, markup)
         self.report.embed("sprite", asset)
         if self.sprite_anchor is None:
             self.sprite_anchor = tag.svg_root if tag.svg_root is not None else tag.start
@@ -620,7 +701,8 @@ class _Page:
         specifiers = {match.start(1) for match in imports}
         for match in _ASSET_LITERAL.finditer(code):
             location = self.loader.locate(match.group(2), self.base)
-            if match.start(2) not in specifiers and not _remote(location) and Path(location).is_file():
+            path = None if _remote(location) else self.loader.inside(location)[0]
+            if match.start(2) not in specifiers and path is not None and path.is_file():
                 reason = f"{match.group(2)} is loaded by a script at runtime, left as is"
                 self.report.warn(label, line(match.start(2)), reason)
         for match in imports:

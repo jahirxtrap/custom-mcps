@@ -10,9 +10,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-_USER_AGENT = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
-)
+_USER_AGENT = "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
 _SAFE = ":/?#[]@!$&'()*+,;=%~"
 _SCHEMES = {"http", "https"}
 _HOST = re.compile(r"^[A-Za-z0-9.\-]+$|^[0-9A-Fa-f:.]+$")

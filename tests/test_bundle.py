@@ -64,8 +64,8 @@ def test_bundle_inlines_every_local_resource_and_verifies_the_result(tmp_path):
     assert "data:font/woff2;base64," in html and "data:image/png;base64," in html
     assert html.index("window.early") < html.index("</head>")
     assert html.index("<p>Hola</p>") < html.index("document.body.dataset.ready") < html.index("</body>")
-    assert 'href="#bell"' in html and '<symbol id="bell"' in html
-    assert html.index('<symbol id="bell"') < html.index('href="#bell"')
+    assert 'href="#bell"' in html and 'id="bell"' in html
+    assert html.index('id="bell"') < html.index('href="#bell"')
     kinds = sorted(entry["kind"] for entry in report["embedded"])
     assert kinds == [
         "font", "icon", "image", "image", "image", "script", "script", "sprite", "stylesheet", "stylesheet",
@@ -211,3 +211,54 @@ def test_bundle_writes_nothing_when_only_unused_font_faces_would_go(tmp_path):
     assert report["written"] is False and report["font_faces_dropped"] == 1
     assert [item["ref"] for item in report["failed"]] == ["missing/lat.woff2"]
     assert report["bytes"]["bundle"] == report["bytes"]["html"] and report["verified"]
+
+
+def test_bundle_strips_scripts_handlers_and_links_out_of_an_inlined_sprite(tmp_path):
+    folder = tmp_path / "mock"
+    _write(folder / "index.html", '<svg><use href="icons.svg#bell"/></svg><svg><use href="evil.svg#x"/></svg>\n')
+    _write(folder / "icons.svg", (
+        '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">'
+        '<script>alert(1)</script><foreignObject><div/></foreignObject>'
+        '<symbol id="bell" onload="alert(2)" viewBox="0 0 24 24"><a href="javascript:alert(3)"><path d="M1 1h2"/></a>'
+        '<use xlink:href="#bell-dot"/></symbol><symbol id="bell-dot"><circle r="1"/></symbol></svg>'
+    ))
+    _write(folder / "evil.svg", (
+        '<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY lol "lol">]>'
+        '<svg xmlns="http://www.w3.org/2000/svg"><symbol id="x">&lol;</symbol></svg>'
+    ))
+    report = bundle_mockup(folder / "index.html")
+    html = (folder / "index.bundle.html").read_text(encoding="utf-8")
+    for absent in ("<script", "foreignObject", "onload", "javascript:"):
+        assert absent not in html
+    assert 'id="bell"' in html and 'xlink:href="#bell-dot"' in html and 'href="#bell"' in html
+    assert '<path d="M1 1h2" />' in html
+    stripped = next(item for item in report["warnings"] if item["file"] == "icons.svg")["reason"]
+    assert "<script>" in stripped and "<foreignObject>" in stripped and "onload=" in stripped and "href=" in stripped
+    assert {"ref": "evil.svg", "reason": "not a well-formed SVG without a DTD"} in report["failed"]
+    assert report["verified"]
+
+
+def test_locate_follows_the_url_rules_and_never_reaches_a_network_share(tmp_path, monkeypatch):
+    folder = tmp_path / "mock"
+    _write(folder / "index.html", (
+        '<img src="\\\\attacker\\share\\a.png"><img src="file://attacker/share/b.png">'
+        '<img src="//attacker/share/c.png"><img src="img\\d.png"><img src="C:/secret.png">\n'
+    ))
+    _write(folder / "img" / "d.png", PNG)
+    resolved: list[str] = []
+    original = bundle.Path.resolve
+
+    def watch(self, *args, **kwargs):
+        resolved.append(str(self))
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(bundle.Path, "resolve", watch)
+    monkeypatch.setattr(bundle, "fetch", lambda url, max_bytes: (_ for _ in ()).throw(FetchError("blocked in test")))
+    report = bundle_mockup(folder / "index.html")
+    reasons = {item["ref"]: item["reason"] for item in report["failed"]}
+    assert reasons["https://attacker/share/a.png"] == "blocked in test"
+    assert reasons["network:file://attacker/share/b.png"] == "a network path"
+    assert reasons["https://attacker/share/c.png"] == "blocked in test"
+    assert reasons["unsupported:C:/secret.png"] == "not a local path"
+    assert not [path for path in resolved if "attacker" in path]
+    assert [entry["ref"] for entry in report["embedded"]] == ["img/d.png"]

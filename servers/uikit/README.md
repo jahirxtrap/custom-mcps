@@ -105,7 +105,10 @@ with everything inline and never touches the original:
   subset, not twelve.
 
 The MIME type comes from a table of web extensions, then from the file's first bytes, never from
-the operating system's registry, which on Windows can call a `.js` file `text/plain`. Local files
+the operating system, so the same mockup gets the same answer on every machine. References are
+resolved the way a browser's URL parser does it on any system: `\` reads as `/`, `//host/…` is a
+remote URL, a `file:` URL that names a host is a network share and is refused, and any other scheme
+is not a local file. Local files
 come only from under `root` (the mockup's folder by default) and only as web types, so a stray
 `../../.ssh/id_rsa` in an `<img>` is refused, not packed into something meant to be sent. Remote
 hosts are resolved once and refused when private, redirects included.
