@@ -139,11 +139,16 @@ answer. A change to a single control needs none.
    locales, in its language.
 3. Show the states that decide: empty, loading, error, long text, the smallest and the largest
    screen the app serves. The happy path alone decides nothing.
-4. Deliver the mockup as one self-contained HTML file where the user asked for it, and say in two
-   lines what it decides. How a client displays it is the client's business, not yours.
-5. Measure it: check_mockup against the app's folder lists every color, variable, font, length,
+4. Measure it: check_mockup against the app's folder lists every color, variable, font, length,
    shadow and icon library the mockup uses that the app's code never does. Fix what is yours; a
    value a library supplies is a judgement call.
+5. Deliver one self-contained HTML file where the user asked for it, and say in two lines what it
+   decides. When the mockup loads anything from beside it or from the network (a stylesheet, a
+   script, the app's font files, images, an icon sprite, Google Fonts, a CDN), run bundle_mockup and
+   deliver the .bundle.html it writes: it opens anywhere without its folder or a connection. Read its
+   warnings: what it leaves as a reference (a module import, a fetch(), a file a script names at
+   runtime) still needs the folder, so fold it into the page or say so. How a client displays the
+   file is the client's business, not yours.
 6. Code only after the user decides. The mockup's values are the app's, so the code reuses the
    same tokens and the result matches what was approved.
 """

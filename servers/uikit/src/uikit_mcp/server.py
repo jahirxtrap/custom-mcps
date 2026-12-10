@@ -5,6 +5,7 @@ import json
 
 from fastmcp import FastMCP
 from tokenkit import (
+    bundle_mockup as _bundle_mockup,
     check_contrast as _check_contrast,
     check_mockup as _check_mockup,
     contrast_of as _contrast_of,
@@ -18,15 +19,18 @@ mcp = FastMCP(
     name="uikit",
     instructions=(
         "Interface design measured, not argued: it reads a theme's design tokens, works out "
-        "which colors the code actually puts together, checks them against WCAG, and measures a "
-        "mockup against the design the app's code really uses. Framework-agnostic and read-only.\n"
+        "which colors the code actually puts together, checks them against WCAG, measures a "
+        "mockup against the design the app's code really uses, and packs a mockup into one "
+        "self-contained file. Framework-agnostic; it reads only, except bundle_mockup, which "
+        "writes nothing but the bundled copy.\n"
         "Tools: design_guide, read_tokens, find_pairs, check_contrast, review_context, contrast, "
-        "check_mockup.\n"
+        "check_mockup, bundle_mockup.\n"
         "Reach for it when building or reviewing a UI, adding a theme, or picking a color. A new "
         "screen, a new panel or a redesign that touches more than one component starts by asking "
         "the user whether to make a mockup, and waits for the answer: a mockup takes time. With a "
         "yes, discover the app's design first (design_guide('mockup')), build with its values, "
-        "deliver the file and measure it with check_mockup; a change to a single control needs no "
+        "measure it with check_mockup and, when it loads anything from beside it or from the "
+        "network, deliver what bundle_mockup writes; a change to a single control needs no "
         "mockup. Run check_contrast on the token file with the source folder, so the pairs come "
         "from variant maps and real class usage instead of a guessed table; run review_context "
         "for the heuristics that leave a trace in the code, and read design_guide for the rubric "
@@ -41,9 +45,25 @@ def design_guide(topic: str = "") -> str:
     ten) / laws (Fitts, Hick, Miller, Gestalt and the rest, each from its primary source) /
     contrast (what WCAG actually requires and what is exempt) / targets (pointer size, line
     length, line height, reflow, type and spacing scales) / tokens (naming and theming) / mockup
-    (ask first, discover the app's design by reading and counting, build with its values, deliver
-    one HTML file, measure it with check_mockup)."""
+    (ask first, discover the app's design by reading and counting, build with its values, measure
+    it with check_mockup, deliver one self-contained file, bundled with bundle_mockup)."""
     return _design_guide(topic)
+
+
+@mcp.tool
+def bundle_mockup(mockup: str, out: str = "", remote: bool = True, max_kb: int = 2048, root: str = "") -> str:
+    """Pack a mockup HTML file and everything it loads into one self-contained copy that opens anywhere
+    without its folder or a connection, then verify it. Stylesheets with their @import and scripts go
+    inline (deferred and async scripts at the end of <body>); images, srcset, favicons and CSS url()
+    fonts and backgrounds become data URIs; an SVG sprite used by <use> is copied into the page.
+    `remote` downloads CDN and Google Fonts files too, each up to `max_kb`, from public hosts only;
+    unused @font-face subsets are dropped first. Local files come only from under `root` (the mockup's
+    folder by default) and only as web types. Writes only `<name>.bundle.html` beside the mockup, or
+    `out`; never touches the mockup and writes nothing when there is nothing to embed. Returns sizes,
+    what was embedded, what failed, warnings with file and line for what cannot be inlined safely
+    (module imports, fetch(), import(), workers, files a script names at runtime, frames, media), and
+    every reference the bundle still holds, with `verified` true when each one is accounted for."""
+    return json.dumps(_bundle_mockup(mockup, out, remote, max_kb, root))
 
 
 @mcp.tool

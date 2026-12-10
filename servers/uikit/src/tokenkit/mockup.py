@@ -7,6 +7,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+from .bundle import collect_css
 from .color import parse, to_hex
 from .pairs import source_files
 from .tokens import read_theme
@@ -314,11 +315,11 @@ def styled_text(markup: str) -> str:
     return "\n".join(_STYLE_BLOCK.findall(markup)) + "\n" + ";\n".join(_STYLE_ATTR.findall(markup))
 
 
-def _mockup_text(mockup: str) -> tuple[str, str]:
+def _mockup_text(mockup: str) -> tuple[str, str, Path | None]:
     candidate = Path(mockup)
     if len(mockup) < 400 and candidate.is_file():
-        return candidate.name, candidate.read_text(encoding="utf-8", errors="replace")
-    return "inline", mockup
+        return candidate.name, candidate.read_text(encoding="utf-8", errors="replace"), candidate.resolve()
+    return "inline", mockup, None
 
 
 def _closest(value: float, pool: Counter[float]) -> float | None:
@@ -335,10 +336,10 @@ def _reportable(family: str, value: float) -> bool:
 
 def check_mockup(mockup: str, path: str | Path, extra: str = "") -> dict[str, Any]:
     """Report every design value the mockup uses that the app's own code never does."""
-    name, html = _mockup_text(mockup)
+    name, html, source = _mockup_text(mockup)
     app = read_design(path, extra)
     used = _Design()
-    styles = styled_text(html)
+    styles = collect_css(html, source)
     used.css(styles)
     used.tailwind(" ".join(_CLASS_ATTR.findall(html)))
     used.markup(html)

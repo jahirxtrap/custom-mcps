@@ -22,6 +22,7 @@ def test_uikit_registers_tools():
             return sorted(t.name for t in await client.list_tools())
 
     assert asyncio.run(run()) == [
+        "bundle_mockup",
         "check_contrast",
         "check_mockup",
         "contrast",
@@ -43,6 +44,16 @@ def test_check_mockup_tool(tmp_path):
     assert report["findings"]["radius"] == [{"value": 7.0, "count": 1, "closest": 8.0}]
     assert "variables" not in report["findings"]
     assert "mockup" in _call("design_guide", {"topic": "mockup"})
+
+
+def test_bundle_mockup_tool(tmp_path):
+    (tmp_path / "style.css").write_text(".card { border-radius: 8px; }\n", encoding="utf-8")
+    (tmp_path / "index.html").write_text('<link rel="stylesheet" href="style.css"><div class="card"></div>\n',
+                                         encoding="utf-8")
+    report = json.loads(_call("bundle_mockup", {"mockup": str(tmp_path / "index.html")}))
+    assert report["written"] and report["verified"] and report["left"] == []
+    bundled = (tmp_path / "index.bundle.html").read_text(encoding="utf-8")
+    assert "<style>.card { border-radius: 8px; }" in bundled and "style.css" not in bundled
 
 
 def test_review_context_tool(tmp_path):

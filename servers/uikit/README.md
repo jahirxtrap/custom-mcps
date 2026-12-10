@@ -1,8 +1,10 @@
 # uikit MCP server
 
 Interface design **measured, not argued**. It reads a theme's design tokens, works out which
-colors the code really puts together, checks those pairs against WCAG, and measures a mockup
-against the design the app's code really uses. Framework agnostic and entirely read-only.
+colors the code really puts together, checks those pairs against WCAG, measures a mockup
+against the design the app's code really uses, and packs a mockup into one self-contained file.
+Framework agnostic. It only reads, except `bundle_mockup`, which writes the bundled copy and
+nothing else.
 
 Built on [`fastmcp`](https://gofastmcp.com) over the dependency-free
 [`tokenkit`](src/tokenkit) library.
@@ -18,6 +20,7 @@ Built on [`fastmcp`](https://gofastmcp.com) over the dependency-free
 | `review_context` | The evidence a usability review needs, for the four heuristics that leave a trace in the code. |
 | `contrast` | Two colors in, the ratio and the AA/AAA verdicts out. |
 | `check_mockup` | Every design value a mockup uses that the app's own code never does, with the closest value the app does use. |
+| `bundle_mockup` | One self-contained copy of a mockup, with its stylesheets, scripts, images, fonts and icon sprite inline, verified, opening anywhere without its folder or a connection. |
 
 ## Why the pairs matter more than the maths
 
@@ -59,10 +62,12 @@ mockup, and waits for the answer, because a mockup takes time; a change to a sin
 none. `design_guide('mockup')` is the procedure once the answer is yes: discover the app's design
 by reading and counting (the tokens file, the root stylesheet, the font packages and the icon
 library; for Compose, the theme, typography and shapes files), build with the values found, show
-the states that decide, deliver one self-contained HTML file where the user asked for it, and
-measure it. How a client displays the file is the client's business.
+the states that decide, measure it, and deliver one self-contained HTML file where the user asked
+for it, bundled with `bundle_mockup` when it loads anything from beside it or from the network.
+How a client displays the file is the client's business.
 
-`check_mockup` is the measurement, and it knows no app. It reads what the code says about its own
+`check_mockup` is the measurement, and it knows no app. The mockup's own CSS comes from its style
+blocks, style attributes and the local stylesheets it links, `@import` included. It reads what the code says about its own
 look: CSS and preprocessor files, Tailwind classes on their default scale, Compose `dp`/`sp` and
 `Color(0x...)`, theme JSON, and `package.json` or Gradle for the font and icon packages. Then it
 lists every color, CSS variable, font family, length (spacing, size, type, radius, in px), shadow
@@ -79,12 +84,53 @@ desktop client, a Compose player) it reports between 12 and 62 findings each, an
 value the mockup really uses off the app's scale: a 30 px control where the app draws 32, type at
 13.5 px, paddings of 7 and 22, a palette copied from another product.
 
+## One file to hand over
+
+A mockup built with the app's real fonts, its icon sprite, a stylesheet and a script lives in a
+folder, and sent on its own it opens unstyled. Opened from disk it already loses its icons: a
+browser refuses an external sprite in `<use>` on a `file:` page. `bundle_mockup` writes one copy
+with everything inline and never touches the original:
+
+- stylesheets become `<style>`, following `@import` (with its media, `supports()` and `layer`);
+  their `url()` fonts and backgrounds, resolved against the stylesheet itself, become data URIs;
+- scripts go inline with their attributes; a deferred or async classic script moves to the end of
+  `<body>`, because `defer` means nothing on an inline script and it would otherwise run before the
+  page it reads exists;
+- images, `srcset` candidates, `poster`, `<image>` and favicons become data URIs;
+- an SVG sprite is copied into the page as a hidden `<svg>` and `<use>` points at `#id`, because
+  browsers no longer resolve a `data:` URI inside `<use>`;
+- remote files (Google Fonts, a CDN) are downloaded when `remote` is on, the default, each up to
+  `max_kb`. Google Fonts answers with one `@font-face` per alphabet; a face whose `unicode-range`
+  holds none of the mockup's characters is dropped before it is downloaded, so a font costs one
+  subset, not twelve.
+
+The MIME type comes from a table of web extensions, then from the file's first bytes, never from
+the operating system's registry, which on Windows can call a `.js` file `text/plain`. Local files
+come only from under `root` (the mockup's folder by default) and only as web types, so a stray
+`../../.ssh/id_rsa` in an `<img>` is refused, not packed into something meant to be sent. Remote
+hosts are resolved once and refused when private, redirects included.
+
+What cannot be inlined safely stays a reference and is reported with its file and line: a module
+script that imports other files, `fetch()`, `import()`, workers and XHR, a file a script names at
+runtime, frames, media and manifests. `left` lists every reference the bundle still holds and
+`verified` is true when each one is accounted for. Nothing is written when nothing could be
+embedded.
+
+Tried on a real mockup rebuilt in a folder (two stylesheets with an `@import`, the app's Geist font
+file, JetBrains Mono from Google Fonts, a PNG logo with a 2x `srcset`, a favicon, an SVG sprite
+used 34 times and a deferred script) and opened alone, from disk, with the network cut: the bundle
+made no request, loaded the three font faces, drew every icon and ran the script, and its screenshot
+matched the original served with the network everywhere except the downscaled logo, at most 9 of
+255 in a channel. Lucide from unpkg, inlined, drew its icons offline the same way.
+
 ## Usage
 
 ```
 design_guide    topic=contrast
 design_guide    topic=mockup
 check_mockup    mockup=mockups/settings.html  path=src  extra=packages/ui
+bundle_mockup   mockup=mockups/settings/index.html                 # writes index.bundle.html beside it
+bundle_mockup   mockup=mockups/settings/index.html  remote=false  out=dist/settings.html
 read_tokens     path=packages/theme/src/themes/brand.ts
 check_contrast  path=packages/theme/src/themes/brand.ts  src=apps  prefix=app
 check_contrast  path=backend/core/packs/cconnect/themes
@@ -104,6 +150,6 @@ unless `include_decorative` is set, because a brand mark owes no contrast ratio.
 
 ## Output contract
 
-Every tool returns structured JSON and never writes anything.
+Every tool returns structured JSON. Only `bundle_mockup` writes, and only its bundled copy.
 
 See [`src/tokenkit`](src/tokenkit) for the underlying library.

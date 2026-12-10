@@ -1,8 +1,9 @@
 # tokenkit
 
-A small, dependency-free toolkit for **design tokens and contrast** — the read-only logic
-behind the `uikit` MCP server. It reads a theme from whatever shape it ships in, works out
-which colors the code actually puts together, and measures those pairs against WCAG.
+A small, dependency-free toolkit for **design tokens and contrast** — the logic behind the
+`uikit` MCP server. It reads a theme from whatever shape it ships in, works out which colors
+the code actually puts together, and measures those pairs against WCAG. It also measures a
+mockup against the app's code and packs it into one self-contained file, the only thing it writes.
 
 The colour maths is the easy half. The reason this exists is the other one: a contrast
 report is only worth reading when the pairs in it are the pairs the interface really draws,
@@ -16,7 +17,10 @@ and those are written in the code, not in a table somebody typed.
 | `tokens` | `read_theme` (one file), `read_tokens` (a whole folder) |
 | `pairs` | `declared_pairs` (naming), `variant_pairs` (variant maps), `used_pairs` (classes used together), `find_pairs` |
 | `check` | `check_contrast` (a whole theme), `measure` (one pair), `contrast_of` (two colors) |
-| `guide` | `design_guide` (usability heuristics, psychology laws, WCAG thresholds, tokens) |
+| `guide` | `design_guide` (usability heuristics, psychology laws, WCAG thresholds, tokens, mockups) |
+| `mockup` | `check_mockup`, `read_design` (a mockup's design values against the app's code) |
+| `bundle` | `bundle_mockup` (one self-contained copy of a mockup, verified), `collect_css`, `leftovers` |
+| `fetch` | `fetch` (a public resource with every address vetted at connect time and a size cap), `blocked` |
 
 ## The three theme shapes it reads
 
