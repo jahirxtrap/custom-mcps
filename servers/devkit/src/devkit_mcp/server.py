@@ -10,7 +10,9 @@ from convkit import (
     find_format as _find_format,
     find_hardcoded as _find_hardcoded,
     find_inconsistent as _find_inconsistent,
+    find_limits as _find_limits,
     guide as _guide,
+    topics as _topics,
 )
 from fastmcp import FastMCP
 
@@ -20,7 +22,7 @@ mcp = FastMCP(
         "Development conventions and the checks that verify them, across stacks "
         "(Java, Kotlin/Compose, TypeScript/React, Python, GDScript). Read-only.\n"
         "Tools: conventions, commit_style, find_hardcoded, find_inconsistent, find_format, "
-        "find_duplication, find_comments.\n"
+        "find_duplication, find_comments, find_limits.\n"
         "The conventions are these, never what the code you see happens to do: do not infer them "
         "from the code. The core ones (code, commit, ssot, dry) arrive in your context when the "
         "session starts and after every compaction, so call conventions(topic) only for the other "
@@ -32,12 +34,12 @@ mcp = FastMCP(
 )
 
 
-@mcp.tool
+@mcp.tool(
+    description=f"Return the developer conventions of one topic: {' / '.join(_topics())}. Without a topic it "
+    "returns the index of topics, one line each. The core topics (code, commit, ssot, dry) are already in "
+    "your context from the session start."
+)
 def conventions(topic: str = "") -> str:
-    """Return the developer conventions of one topic: commit / code / ssot / dry / boundaries / scope /
-    hardcoding / data / i18n / runtime / verify / design / spacing / format / patterns / docs /
-    naming. Without a topic it returns the index of topics, one line each. The core topics (code,
-    commit, ssot, dry) are already in your context from the session start."""
     return _guide(topic)
 
 
@@ -89,6 +91,17 @@ def find_duplication(path: str, window: int = 6, exclude: str = "", detail: bool
     occurrence. `exclude` adds path fragments to skip, which matters on a tree carrying generated or
     uploaded files."""
     return json.dumps(_find_duplication(path, window, exclude, detail))
+
+
+@mcp.tool
+def find_limits(path: str, exclude: str = "", detail: bool = False) -> str:
+    """Find the hard capacities in code and schemas where a value that keeps growing will one day stop: lpad/rpad
+    and to_char that cut a longer value, years reduced to two digits, length caps under a realistic floor on values
+    that come from outside (names, emails, phones, ids another system issued, ticket and invoice numbers), 16-bit
+    integers on counters, LIMITs in jobs with no paging, and next numbers taken from COUNT(*) + 1. Each hit says
+    what it holds. Migrations are read in order, so a definition a later migration redefines or drops is not
+    reported. Places to look, not verdicts. `exclude` adds path fragments to skip; detail=true lists more."""
+    return json.dumps(_find_limits(path, exclude, detail))
 
 
 @mcp.tool

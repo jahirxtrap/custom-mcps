@@ -1,7 +1,7 @@
 {
   "name": "devkit",
-  "version": "0.4.2",
-  "description": "Development conventions plus the checks that verify them: commits, hardcoded tokens, spacing, format, duplication and comments. The core rules reach every session at its start and after each compaction, and an edit that adds comments gets a notice.",
+  "version": "0.5.0",
+  "description": "Development conventions plus the checks that verify them: commits, hardcoded tokens, spacing, format, duplication, comments and the hard capacities a growing value will hit. The core rules reach every session at its start and after each compaction, and an edit that adds comments gets a notice.",
   "author": {
     "name": "jahirtrap",
     "url": "https://github.com/jahirxtrap"

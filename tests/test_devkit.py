@@ -6,6 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from convkit import topics
 from devkit_mcp.server import mcp
 from fastmcp import Client
 
@@ -25,6 +26,7 @@ def test_devkit_registers_tools():
         "find_format",
         "find_hardcoded",
         "find_inconsistent",
+        "find_limits",
     ]
 
 
@@ -32,10 +34,25 @@ def test_conventions_tool():
     async def run():
         async with Client(mcp) as client:
             result = await client.call_tool("conventions", {"topic": "commit"})
-            return result.content[0].text
+            tools = {tool.name: tool.description for tool in await client.list_tools()}
+            return result.content[0].text, tools["conventions"]
 
-    out = asyncio.run(run())
+    out, description = asyncio.run(run())
     assert "Co-Authored-By" in out
+    assert all(topic in description for topic in topics()) and "/ limits /" in description
+
+
+def test_find_limits_tool(tmp_path):
+    (tmp_path / "counter.sql").write_text("SELECT 'T-' || lpad(n::text, 5, '0') FROM seq;\n", encoding="utf-8")
+
+    async def run():
+        async with Client(mcp) as client:
+            result = await client.call_tool("find_limits", {"path": str(tmp_path)})
+            return json.loads(result.content[0].text)
+
+    report = asyncio.run(run())
+    assert [hit["capacity"] for hit in report["truncating_pad"]] == [99999]
+    assert report["scanned_files"] == 1
 
 
 def test_session_start_hook_prints_the_core_digest():

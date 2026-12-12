@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import difflib
 
+from .limits import floors
+
 _TOPICS: dict[str, list[str]] = {
     "commit": [
         "Conventional commits: feat / fix / chore / refactor / docs. Short, lowercase subject "
@@ -144,6 +146,38 @@ _TOPICS: dict[str, list[str]] = {
         "Numbers are stored as numeric types with digits only, no symbols and no formatting. A "
         "phone number is digits; a monetary amount always sits beside an explicit currency-code "
         "column.",
+    ],
+    "limits": [
+        "A value that keeps growing (a counter, a sequence, an id, a total, a year) takes no ceiling "
+        "from its type or its format: store it in a type that cannot run out while the product lives "
+        "(BIGINT, NUMERIC, unbounded text) and let its display grow with it.",
+        "A ceiling that is real (a regulator's width, a protocol field, a printed label) is decided on "
+        "purpose, checked where the value enters, and refused loudly past it -- never truncated, "
+        "wrapped or allowed to collide with an older value.",
+        "Pad to a minimum width, never to a maximum. SQL lpad/rpad cut a longer value and to_char "
+        "masks it (lpad('100000', 5, '0') is '10000'), so the 100,000th number repeats an earlier "
+        "one. A formatter that grows (zfill, %05d) or a CASE that pads only below the width is the "
+        "safe form.",
+        "Years keep all four digits. A year taken % 100 or formatted YY wraps in 2100 and sorts wrong "
+        "before that; when a code needs it shorter, count from a base year (year - 2000), which keeps "
+        "growing instead of wrapping.",
+        "A value someone else issues is stored as it arrives, under a cap no shorter than its "
+        f"realistic floor: {floors()}. A tighter cap fails on the first long real value, and it "
+        "fails in production.",
+        "The next number of a series never comes from COUNT(*) + 1 or MAX() + 1 read and then "
+        "written: a delete repeats it and two concurrent requests take the same one. Use a sequence "
+        "or identity column, or a counter row incremented atomically (UPDATE ... RETURNING) under a "
+        "unique constraint.",
+        "A job that works through a backlog drains it. A LIMIT per run is a batch size, not a cap: "
+        "loop until a batch comes back short, or page by keyset; otherwise any inflow above N per run "
+        "leaves a backlog that grows forever.",
+        "A counter, total or id is never a 16-bit or 8-bit integer (32,767 / 127), and INTEGER "
+        "(2,147,483,647) is the wrong default for anything that counts events.",
+        "The ORM and the schema state the same cap: a model saying String(20) over a TEXT column "
+        "rejects or cuts what the database would take (see data: the ORM reflects the database).",
+        "Test the edges of every capacity: the last value that fits, the first that does not, and a "
+        "far date (year 2100, a counter past 10^n). find_limits lists the places to look; each one "
+        "gets a decision, not a silent pass.",
     ],
     "i18n": [
         "Code is English -- identifiers, keys, enum values, column names, docstrings. The UI "

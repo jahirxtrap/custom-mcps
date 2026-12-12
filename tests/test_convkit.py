@@ -12,6 +12,7 @@ from convkit import (
     find_format,
     find_hardcoded,
     find_inconsistent,
+    find_limits,
     guide,
     review_text,
     topics,
@@ -79,6 +80,15 @@ def test_guide_new_principles():
     assert "does production need this row" in guide("data")
     assert "while True: sleep(n); check()" in guide("runtime")
     assert "not evidence" in guide("verify")
+
+
+def test_guide_limits_shares_the_floors_of_find_limits(tmp_path):
+    text = guide("limits")
+    assert "Pad to a minimum width, never to a maximum" in text
+    assert "COUNT(*) + 1" in text and "page by keyset" in text and "year 2100" in text
+    note = find_limits(str(tmp_path))["note"]
+    floors = text.split("realistic floor: ")[1].split(". A tighter")[0]
+    assert floors.startswith("people's names") and f"({floors})" in note
 
 
 def test_guide_i18n_pluralization():
@@ -256,6 +266,102 @@ def test_find_duplication_summary_and_detail(tmp_path):
     assert len(summary["files"]) == 10
     detail = find_duplication(str(src), window=6, detail=True)
     assert len(detail["blocks"]) == 12 and all(len(block["occurrences"]) == 7 for block in detail["blocks"])
+
+
+def _capacities(report, kind, field="capacity"):
+    return sorted(hit[field] for hit in report[kind])
+
+
+def test_find_limits_flags_each_capacity_and_what_it_holds(tmp_path):
+    (tmp_path / "migrations").mkdir()
+    (tmp_path / "app").mkdir()
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "migrations" / "001_tickets.sql").write_text(
+        "CREATE TABLE ticket (\n"
+        "    ticket_number VARCHAR(15),\n"
+        "    contact_email VARCHAR(320),\n"
+        "    status VARCHAR(10),\n"
+        "    retry_count SMALLINT\n"
+        ");\n"
+        "CREATE OR REPLACE FUNCTION next_ticket() RETURNS text AS $$\n"
+        "BEGIN\n"
+        "    v_year := EXTRACT(YEAR FROM CURRENT_DATE)::INTEGER % 100;\n"
+        "    RETURN lpad(v_year::text, 2, '0') || lpad(v_counter::text, 5, '0');\n"
+        "END;\n"
+        "$$ LANGUAGE plpgsql;\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "app" / "worker.py").write_text(
+        "def drain_pending(db):\n    return db.execute('SELECT id FROM outbox WHERE sent = false LIMIT 20')\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "app" / "feed.py").write_text(
+        "def recent(db):\n    return db.execute('SELECT id FROM post ORDER BY id DESC LIMIT 20')\n", encoding="utf-8"
+    )
+    (tmp_path / "app" / "dao.py").write_text(
+        "def next_code(db):\n    return db.scalar('SELECT COUNT(*) + 1 FROM product')\n\n\n"
+        "def label(n):\n    return str(n).zfill(5)\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "app" / "report.sql").write_text(
+        "SELECT CASE WHEN n < 100000 THEN lpad(n::text, 5, '0') ELSE n::text END FROM ticket;\n"
+        "SELECT to_char(seq, 'FM0000') FROM ticket;\n"
+        "SELECT lpad('7', 3, '0'), to_char(42, '000');\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "tests" / "test_codes.py").write_text("CODE = \"lpad(n::text, 3, '0')\"\n", encoding="utf-8")
+
+    report = find_limits(str(tmp_path))
+    assert report["scanned_files"] == 5
+    assert _capacities(report, "truncating_pad") == [99, 9999, 99999]
+    assert [hit["capacity"] for hit in report["two_digit_year"]] == ["year 2099"]
+    assert [(hit["column"], hit["capacity"]) for hit in report["short_identifier"]] == [("ticket_number", 15)]
+    assert [(hit["column"], hit["capacity"]) for hit in report["small_int"]] == [("retry_count", 32767)]
+    assert [(hit["function"], hit["capacity"]) for hit in report["fixed_batch"]] == [("drain_pending", 20)]
+    assert [hit["file"].replace("\\", "/") for hit in report["count_next"]] == ["app/dao.py"]
+    assert (report["in_migrations"], report["in_code"], report["superseded"]) == (5, 3, 0)
+    assert all(hit.get("migration") for hit in report["two_digit_year"])
+    assert "conventions('limits')" in report["note"]
+
+    (tmp_path / "migrations" / "002_unbounded.sql").write_text(
+        "ALTER TABLE ticket ALTER COLUMN ticket_number TYPE TEXT;\n"
+        "CREATE OR REPLACE FUNCTION next_ticket() RETURNS text AS $$\n"
+        "BEGIN\n"
+        "    RETURN EXTRACT(YEAR FROM CURRENT_DATE)::text || v_counter::text;\n"
+        "END;\n"
+        "$$ LANGUAGE plpgsql;\n"
+        "UPDATE ticket SET code = lpad(code, 5, '0');\n",
+        encoding="utf-8",
+    )
+    fixed = find_limits(str(tmp_path))
+    assert _capacities(fixed, "truncating_pad") == [9999]
+    assert (fixed["two_digit_year_count"], fixed["short_identifier_count"], fixed["small_int_count"]) == (0, 0, 1)
+    assert (fixed["superseded"], fixed["one_off"]) == (4, 1)
+
+
+def test_find_limits_follows_drops_and_skips_rollbacks(tmp_path):
+    versions = tmp_path / "versions"
+    versions.mkdir()
+    (versions / "0001_legacy.py").write_text(
+        "def upgrade():\n"
+        "    op.execute('CREATE TABLE legacy (order_number VARCHAR(10))')\n\n\n"
+        "def downgrade():\n"
+        "    op.execute('ALTER TABLE legacy ALTER COLUMN order_number TYPE VARCHAR(8)')\n",
+        encoding="utf-8",
+    )
+    assert _capacities(find_limits(str(tmp_path)), "short_identifier") == [10]
+    (versions / "0002_drop.py").write_text("def upgrade():\n    op.execute('DROP TABLE legacy')\n", encoding="utf-8")
+    dropped = find_limits(str(tmp_path))
+    assert (dropped["short_identifier_count"], dropped["superseded"]) == (0, 1)
+    assert find_limits(str(tmp_path), exclude="versions")["scanned_files"] == 0
+
+
+def test_find_limits_cuts_lists_but_keeps_counts(tmp_path):
+    lines = "".join(f"SELECT lpad(code_{i}::text, 4, '0');\n" for i in range(30))
+    (tmp_path / "codes.sql").write_text(lines, encoding="utf-8")
+    summary = find_limits(str(tmp_path))
+    assert (len(summary["truncating_pad"]), summary["truncating_pad_count"]) == (25, 30)
+    assert len(find_limits(str(tmp_path), detail=True)["truncating_pad"]) == 30
 
 
 @pytest.mark.skipif(not _HAS_GIT, reason="git not available")

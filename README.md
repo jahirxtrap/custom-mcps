@@ -25,7 +25,7 @@ standalone server any MCP client can register.
 | **sfx** | Synthesize sound effects (`.ogg`) by data — any kind, no project assumptions. |
 | **modkit** | Inspect and validate multiloader mod workspaces (read-only). Domain-specific. |
 | **i18n** | Keep translation locales in sync, complete and consistent (read-only). |
-| **devkit** | Your development conventions plus checks (commits, hardcoded tokens, DRY, comments), and a notice when an edit adds comments. |
+| **devkit** | Your development conventions plus checks (commits, hardcoded tokens, DRY, comments, hard capacities), and a notice when an edit adds comments. |
 | **study** | Academic study work by data: anti-AI writing checks, grammar check through LanguageTool, editable Word and PowerPoint on the institution's template, APA citations, concept maps, typeset PDFs and decks, free-image sourcing, multi-area workspaces. |
 | **buildkit** | Design low-poly 3D structures by data: principles, references, spec, iso/silhouette preview, Godot def. |
 | **uikit** | Interface design measured against WCAG: tokens, the color pairs the code really uses, contrast, a mockup checked against the app's own design and packed into one file. |
@@ -131,8 +131,8 @@ stacks (Java, Kotlin/Compose, TS/React, GDScript, Python). The guides say what t
 tools look at the real code and history. Read-only.
 
 - **conventions** returns your rules by topic: commit, code (no comments, latest versions), dry,
-  hardcoding, design (tokens), spacing (one spacing + type scale, symmetry), format (imports,
-  indentation, JSON style), patterns, docs, naming. Without a topic it answers the index, and a
+  hardcoding, limits (capacities a growing value will hit), design (tokens), spacing (one spacing +
+  type scale, symmetry), format (imports, indentation, JSON style), patterns, docs, naming. Without a topic it answers the index, and a
   misspelt topic gets the closest name, never the whole guide.
 - The **core rules** (code, commit, ssot, dry) reach every session on their own: a `SessionStart`
   hook prints them when the session starts, resumes or compacts, so they survive compaction
@@ -155,6 +155,12 @@ tools look at the real code and history. Read-only.
   rationale. Python is read with its tokenizer and ast; `//`, `/* */`, `<!-- -->`, `--` and `#`
   families by line. The same detector runs from a `PostToolUse` hook after every `Edit` or `Write`:
   when the edit introduced comments it answers with the lines and the rule, otherwise it stays silent.
+- **find_limits** finds the ceilings a value that keeps growing will hit one day: `lpad`/`rpad`/`to_char`
+  that cut a longer value (a counter padded to five digits collides at 100,000), years reduced to two
+  digits, length caps shorter than what the issuer allows (names, emails, phones, ids another system
+  issued, ticket and invoice numbers), 16-bit counters, `LIMIT`s in jobs that never page and next
+  numbers from `COUNT(*) + 1`. Each hit says what it holds; migrations are read in order, so what a
+  later one changed or dropped is not reported.
 
 The conventions were extracted from your real projects (backstube-web, cconnect, vorenth, mods).
 
@@ -296,7 +302,7 @@ custom-mcps/
 │   ├── sfx/         # synthesize sound effects — audiolib: oscillators, noise, envelopes, I/O
 │   ├── modkit/      # inspect / validate multiloader mod workspaces — loaderkit: scan, gradle.properties, loader compare
 │   ├── i18n/        # keep translation locales in sync — i18nkit: parse locales, diff, completeness, placeholders
-│   ├── devkit/      # development conventions + checks — convkit: guides, commit style, hardcoded/duplication/comment checks
+│   ├── devkit/      # development conventions + checks — convkit: guides, commit style, hardcoded/duplication/comment/capacity checks
 │   ├── study/       # academic study work by data — studykit: writing checks, citations, concept maps, PDFs, workspace
 │   ├── buildkit/    # design low-poly 3D structures — formkit: spec->primitives, iso/silhouette renderer, principles
 │   └── uikit/       # interface design against WCAG — tokenkit: theme readers, pair detection, WCAG contrast, mockup check and bundle

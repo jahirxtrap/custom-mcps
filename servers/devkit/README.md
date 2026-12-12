@@ -11,13 +11,14 @@ Built on [`fastmcp`](https://gofastmcp.com) over the dependency-free
 
 | Tool | Purpose |
 |---|---|
-| `conventions` | One topic of the embedded conventions: commit/code/ssot/dry/boundaries/scope/hardcoding/data/i18n/runtime/verify/design/spacing/format/patterns/docs/naming. Without a topic, the index (one line per topic); an unknown topic answers with the closest name, never with the whole guide. |
+| `conventions` | One topic of the embedded conventions: commit/code/ssot/dry/boundaries/scope/hardcoding/data/limits/i18n/runtime/verify/design/spacing/format/patterns/docs/naming. Without a topic, the index (one line per topic); an unknown topic answers with the closest name, never with the whole guide. |
 | `commit_style` | Analyze a repo's recent commit subjects (prefixes, % conventional, length, case) — the style to imitate. `path` is the repo or any folder inside it. |
 | `find_hardcoded` | Hardcoded colors (`#hex`, `Color(0xFF…)`, any stack) + web `px`/`rem` values + raw Tailwind → tokens. |
 | `find_inconsistent` | Snapshot the spacing and text-size scales in use; flag rare one-offs, off-grid spacing, and Tailwind arbitrary values. |
 | `find_format` | AI-typical format breaks: inline fully-qualified names, unused imports, mixed tab/space indent, JSON indent outliers. Complete counts, lists of 25 (100 with `detail`). |
 | `find_duplication` | Repeated normalized line blocks → DRY candidates (heuristic). Occurrences per file and the ten largest blocks; `detail` lists up to fifty with every occurrence. |
 | `find_comments` | What the no-comments rule forbids: every comment (directives excepted) and the docstrings over one line or 100 characters, repeating their name or carrying rationale. Python by tokenizer and ast; `//`, `/* */`, `<!-- -->`, `--`, `#` families by line. |
+| `find_limits` | Hard capacities a growing value will hit: `lpad`/`rpad`/`to_char` that cut a longer value, years reduced to two digits, length caps under a realistic floor on values issued outside, 16-bit integers on counters, `LIMIT`s in jobs with no paging, next numbers from `COUNT(*) + 1`. Each hit says what it holds; migrations are read in order. |
 
 ## The core rules arrive on their own
 
@@ -54,6 +55,30 @@ words (because, so that, to avoid, workaround, TODO). The docstring of a decorat
 (an MCP tool's description, a route's) and is not checked. Whether a one-line descriptive docstring
 was needed stays a judgement.
 
+## Hard capacities before production finds them
+
+A ticket counter padded with `lpad(counter, 5, '0')` works for years and then, at number 100,000,
+cuts the value to five digits and collides with a ticket that already exists. `find_limits` looks for
+that family of ceilings: a format with a fixed width on a value that keeps growing, a year kept in two
+digits, a length cap shorter than what the issuer of the value allows (people's names and emails,
+phones, ids another system issued, ticket and invoice numbers), a 16-bit integer on a counter, a
+`LIMIT` in a job that never pages, and a next number taken from `COUNT(*) + 1`. Each hit carries what
+it holds (`99999`, `year 2099`, the column and its cap, the function and its batch).
+
+Migrations are read as a history, not as files: a column a later migration changes, a function it
+redefines or a table it drops is not reported (`superseded`), a data statement a migration ran once
+is not either (`one_off`), and rollback functions are skipped. Tests, seeds and fixtures are skipped,
+and so are capacities of a billion and up. A guarded pad (`CASE WHEN n < 100000 THEN lpad(...)`) and
+a growing formatter (`zfill`, `%05d`) are not hits. The realistic floors live in one table that both
+the tool's note and the `limits` guide read.
+
+Measured on the code of the system that stopped at 99,999: before its fix the tool returns the
+truncating `lpad` of the counter and of the year, the `% 100` year, the `VARCHAR(15)` ticket column,
+the three `LIMIT 20` of its daemon and the `COUNT(*) + 1` of its product codes; after the fix all of
+them are gone. Over 30 other repositories (web backends, Android and desktop apps, Minecraft mods,
+MCP servers) it reported 13 hits in three of them, all of them length caps on phones and people's
+names.
+
 ## What it encodes (verified against real projects)
 
 - **commit**: conventional, short, lowercase; never Co-Authored-By; changelog from commits.
@@ -81,6 +106,10 @@ was needed stays a judgement.
 - **data**: "does production need this row?" decides migration vs dev seed; reference data comes
   from a library into a migration into a table; scaffold migrations with the generator; the ORM
   reflects the DB, never the reverse.
+- **limits**: a growing value takes no ceiling from its type or format; pad to a minimum width,
+  never a maximum; four-digit years; caps no shorter than what the issuer allows; next numbers from a
+  sequence, never `COUNT(*) + 1`; a job drains its backlog; test the last value that fits and the
+  first that does not.
 - **i18n**: code is English and the UI language is always data; locale maps vs a scalar preference;
   pluralization is a CLDR rule (`count` → `_one`/`_other`/`_few`/`_many`), never an `if`;
   interpolate, never concatenate; format dates/numbers with `Intl`.
@@ -105,6 +134,7 @@ find_inconsistent path=app/src   rare=2 grid=4   # spacing/text-size scale snaps
 find_format       path=app/src   detail=false    # inline FQN, unused imports, indent, JSON style
 find_duplication path=src        window=6 detail=false
 find_comments    path=src        detail=false    # comments; docstrings over one line, repeating the name, with rationale
+find_limits      path=.          exclude=legacy  # fixed-width pads, two-digit years, short caps, unpaged job LIMITs
 ```
 
 Every tool returns structured JSON / text and never writes anything.

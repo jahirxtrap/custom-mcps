@@ -8,9 +8,10 @@ that enforce them across stacks: Java, Kotlin/Compose, TypeScript/React, GDScrip
 
 | Module | Provides |
 |---|---|
-| `guide` | `guide(topic)`, `topics()` — embedded conventions (commit/code/dry/hardcoding/design/patterns/docs/naming) |
+| `guide` | `guide(topic)`, `topics()`, `digest()`: embedded conventions by topic, the core ones as one digest |
 | `git` | `commit_style` (analyze recent subjects), `commit_context` (diffstat + files + style) |
 | `analyze` | `find_hardcoded` (colors/sizes/raw-tailwind, multi-stack), `find_duplication` (repeated blocks) |
+| `limits` | `find_limits`: hard capacities a growing value will hit (fixed-width pads, two-digit years, short caps, 16-bit counters, unpaged job `LIMIT`s, `COUNT(*) + 1`), migrations read in order; `floors()`, the realistic length floors the `limits` guide also states |
 
 ## Example
 
