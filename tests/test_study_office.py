@@ -215,13 +215,12 @@ def test_workspace_status_lists_what_the_workspace_really_holds(tmp_path):
     (area / "documents" / "essay").mkdir(parents=True)
     (area / "documents" / "essay" / "build.py").write_text("", encoding="utf-8")
     (area / "slides" / "talk").mkdir(parents=True)
-    (area / "out").mkdir()
     (area / "out" / "essay.docx").write_bytes(b"")
     (area / "out" / "talk.pptx").write_bytes(b"")
 
     status = workspace_status(str(tmp_path))
     assert status["tools"] == [{"module": "cover", "does": "Cover page with the institution banner."}]
-    templates = {"docx": ["format.docx"], "json": ["concept-map-example.json"], "tex": ["paper-apa7.tex"]}
+    templates = {"docx": ["format.docx"], "json": ["concept-map-example.json"], "typ": ["paper-apa7.typ"]}
     assert status["templates"] == templates
     assert status["works"] == {"count": 1, "by_status": {"delivered": 1}}
     physics = status["areas"][0]

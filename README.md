@@ -193,7 +193,7 @@ tells you exactly what to install.
   are replaced, the content follows with its styles (or a clean Word file from scratch). **pptx**:
   editable PowerPoint on a template's layouts and master. **report** and **slides**: ReportLab PDFs
   (navigable outline, fine tables, vector charts, two columns; a 16:9 deck with reveal builds). No
-  LaTeX, no Chromium, no Office — it all ships with the server. **template_inspect** reads a
+  TeX, no browser, no Office — it all ships with the server. **template_inspect** reads a
   template first and says what to replace and which layouts exist. **final_check** runs the three
   text checks in one call over the finished text.
 - **image_search** briefs where to source a real image from free, openly licensed providers
@@ -202,9 +202,10 @@ tells you exactly what to install.
 - **study_guide** carries the writing, citation, structure, visual, images, slides, documents and
   assignment conventions: how to read a brief that arrives as a photo and confirm it, and the rule
   to **ask what the institution expects** before building (Word on its template, pandoc for prose
-  with automatic citations, LaTeX for strict APA, ReportLab for a designed PDF, PowerPoint on its
-  template or Marp for a deck); **toolkit** is the ecosystem catalog (what to install, which needs a
-  key, how to configure it).
+  with automatic citations, Typst for strict APA, ReportLab for a designed PDF, PowerPoint on its
+  template or Touying for a deck); **toolkit** is the ecosystem catalog (what to install, which needs a
+  key, how to configure it), with no browser-based tool in it: Typst, mmdr, resvg and oxipng are single
+  binaries that `setup.py` fetches for the system.
 - **workspace_init**, **area_add**, **reference_add** and **workspace_status** scaffold a reusable,
   **multi-area** study workspace — shared conventions, templates, tools and memory, one folder per
   subject with its own knowledge base, reference library, one folder per work and an `out/` for

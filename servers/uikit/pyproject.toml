@@ -1,13 +1,13 @@
 [project]
 name = "uikit-mcp"
-version = "0.4.1"
+version = "0.4.2"
 description = "Standalone MCP server for interface design: tokens, real pairs, WCAG contrast, mockups measured against the code and packed into one file."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
 authors = [{ name = "jahirtrap" }]
 keywords = ["mcp", "design", "contrast", "wcag", "accessibility", "fastmcp"]
-dependencies = ["fastmcp>=3.4"]
+dependencies = ["fastmcp>=4.2"]
 
 [project.scripts]
 uikit-mcp = "uikit_mcp.server:main"

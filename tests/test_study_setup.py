@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import tarfile
+import zipfile
 from importlib import util
 from pathlib import Path
 
@@ -39,8 +41,49 @@ def test_warming_starts_each_bundled_server_once_and_skips_the_plugin_own(monkey
     assert not any(SETUP.PLUGIN_ROOT_VAR in arg for command in started for arg in command)
 
 
-def test_env_file_keeps_only_recorded_values(tmp_path):
-    path = tmp_path / ".env"
-    SETUP.write_env(path, {"CHROME_PATH": "/opt/chrome", "EMPTY": ""})
-    assert SETUP.read_env(path) == {"CHROME_PATH": "/opt/chrome"}
-    assert path.read_text(encoding="utf-8").startswith("# Values the study setup records")
+TYPST = [
+    "typst-aarch64-apple-darwin.tar.xz", "typst-aarch64-pc-windows-msvc.zip", "typst-aarch64-unknown-linux-musl.tar.xz",
+    "typst-documentation.pdf", "typst-x86_64-apple-darwin.tar.xz", "typst-x86_64-pc-windows-msvc.zip",
+    "typst-x86_64-unknown-linux-musl.tar.xz",
+]
+OXIPNG = [
+    "oxipng-10.2.1-aarch64-apple-darwin.tar.gz", "oxipng-10.2.1-aarch64-unknown-linux-gnu.tar.gz",
+    "oxipng-10.2.1-aarch64-unknown-linux-musl.tar.gz", "oxipng-10.2.1-x86_64-pc-windows-msvc.zip",
+    "oxipng-10.2.1-x86_64-unknown-linux-gnu.tar.gz", "oxipng-10.2.1-x86_64-unknown-linux-musl.tar.gz",
+    "oxipng_10.2.1-1_amd64.deb",
+]
+RESVG = ["resvg-explorer-extension.exe", "resvg-win-x86_64.zip", "usvg-win-x86_64.zip", "resvg-linux-aarch64.tar.gz"]
+
+
+def _system(monkeypatch, platform, arch):
+    triple = {"win": "pc-windows-msvc", "mac": "apple-darwin", "linux": "unknown-linux"}[platform]
+    os_name = {"win": "win", "mac": "macos", "linux": "linux"}[platform]
+    for name, value in (("PLATFORM", platform), ("ARCH", arch), ("TRIPLE", triple), ("OS_NAME", os_name)):
+        monkeypatch.setattr(SETUP, name, value)
+
+
+def test_release_asset_matches_the_system(monkeypatch):
+    cases = [
+        ("win", "x86_64", "typst-{arch}-{triple}", TYPST, "typst-x86_64-pc-windows-msvc.zip"),
+        ("mac", "aarch64", "typst-{arch}-{triple}", TYPST, "typst-aarch64-apple-darwin.tar.xz"),
+        ("linux", "aarch64", "-{arch}-{triple}", OXIPNG, "oxipng-10.2.1-aarch64-unknown-linux-musl.tar.gz"),
+        ("win", "aarch64", "-{arch}-{triple}", OXIPNG, "oxipng-10.2.1-x86_64-pc-windows-msvc.zip"),
+        ("win", "x86_64", "resvg-{os}-{arch}", RESVG, "resvg-win-x86_64.zip"),
+        ("linux", "x86_64", "resvg-{os}-{arch}", RESVG, None),
+    ]
+    for platform, arch, pattern, names, expected in cases:
+        _system(monkeypatch, platform, arch)
+        assert SETUP.pick_asset(names, SETUP.fragments(pattern)) == expected, (platform, arch, pattern)
+
+
+def test_binary_comes_out_of_zip_and_tar_archives(tmp_path):
+    with zipfile.ZipFile(tmp_path / "tool.zip", "w") as bundle:
+        bundle.writestr("tool-1.0/README.md", "readme")
+        bundle.writestr("tool-1.0/tool.exe", "windows binary")
+    source = tmp_path / "tool"
+    source.write_text("unix binary", encoding="utf-8")
+    with tarfile.open(tmp_path / "tool.tar.xz", "w:xz") as bundle:
+        bundle.add(source, arcname="tool-1.0/bin/tool")
+    assert SETUP.binary_from(tmp_path / "tool.zip", "tool.exe") == b"windows binary"
+    assert SETUP.binary_from(tmp_path / "tool.tar.xz", "tool") == b"unix binary"
+    assert SETUP.binary_from(tmp_path / "tool.zip", "other") is None

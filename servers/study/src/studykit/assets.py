@@ -146,15 +146,22 @@ one line. Four engines, four jobs:
    come from that .docx; its body text is ignored, so a cover needs the docx engine or a script).
    pandoc essay.md --citeproc --bibliography=references.bib --csl=styles/apa.csl
    --reference-doc=templates/<format>.docx -o essay.docx
-3. LaTeX (TinyTeX + apa7) - the work must follow a strict academic template: APA 7 paper, thesis,
-   journal submission. Best typography and a real bibliography engine (biblatex), heaviest install.
+3. Typst + versatile-apa - the work must follow a strict academic template: APA 7 paper (student
+   or professional), thesis, journal-style submission. Real typesetting and an automatic reference
+   list read straight from the area's references.bib, from one 30 MB binary with no TeX install.
+   Copy templates/paper-apa7.typ into areas/<area>/documents/<work>/, put the area in its
+   bibliography path, and compile from the workspace root (Typst reads no file outside --root, so
+   paths start with /):
+   typst compile --root . areas/<area>/documents/<work>/paper.typ areas/<area>/out/paper.pdf
+   @key cites (Author, Year); #cite(<key>, form: "prose") cites Author (Year). The packages are
+   fetched from Typst Universe on the first compile and cached after it.
 4. ReportLab (format='report') - the deliverable is a designed PDF: technical report, executive
    summary, dossier, data-driven document. Full control of the page, fine tables, vector charts
    from data, navigable outline, page numbering, two-column sections, watermark.
 
 Decide with the user, not for them:
 - "It goes in Word" or "on the university's format" -> docx on the template.
-- "It has to follow APA to the letter, with references" -> LaTeX (or pandoc + apa.csl).
+- "It has to follow APA to the letter, with references" -> Typst (or pandoc + apa.csl for Word).
 - "It must look professional and precisely laid out, as a PDF" -> ReportLab.
 
 Know the limit before promising: neither the docx engine nor ReportLab reads BibTeX or CSL. They
@@ -207,15 +214,16 @@ Three engines, three products. ASK the user which one they want; do not assume.
   template_inspect lists) and fills its placeholders (title, subtitle, bullets with levels, image,
   table, speaker notes); the template's own sample slides are dropped unless keep_slides is true.
   Without a template it uses the default 16:9 layouts.
-- Marp - visual and fast, the modern "deck" look. Written in Markdown, themed with CSS, exports
-  PDF, PPTX and HTML, has live preview and speaker notes. Choose it when the deck should look
-  designed and be edited quickly, and no institutional template is required.
+- Touying (Typst) - visual and fast, the modern "deck" look. Written as light markup, themed,
+  with step-by-step reveals and speaker notes, exported to PDF by the same Typst binary as the
+  papers, no browser. Choose it when the deck should look designed and be edited quickly, and no
+  institutional template is required.
 - ReportLab (format='slides') - the technical, precisely typeset option. Vector charts from data,
   fine tables, progress bar, reveal builds, exact positioning, and the same palette as the report
   so a deck and its document match. PDF only.
 
-Ask it plainly: "editable PowerPoint on your template (pptx), a visual deck (Marp) or a technical
-PDF deck (ReportLab)?"
+Ask it plainly: "editable PowerPoint on your template (pptx), a visual deck (Touying) or a
+technical PDF deck (ReportLab)?"
 
 The render_document spec, format='pptx':
 { "format": "pptx", "template": "templates/<format>.pptx", "keep_slides": false,
@@ -241,41 +249,38 @@ The render_document spec, format='slides':
 Slides are 16:9. 'reveal' emits one page per item, the Beamer way; the cover is not counted in the
 slide numbering.
 
-## Marp
+## Touying
 
-Marp turns Markdown into styled, customizable slide decks. Rendering uses a headless Chromium, so
-Chrome or Chromium must be available. Before building a deck, ASK the user which output they want
-and recommend PDF:
-- PDF (recommended): renders identically everywhere, keeps fonts and layout exactly as designed,
-  and looks more polished for delivery and submission. Only needs Chromium.
-- PPTX default: each slide is embedded as a rendered image (great fidelity, playable and
-  annotatable), but the text is NOT editable.
-- PPTX editable: needs the experimental --pptx-editable flag, which also requires LibreOffice
-  Impress (marp renders with Chromium, then soffice converts it) and can lose styling. Pick it only
-  when the user must keep editing the text in PowerPoint. setup.py --all can install LibreOffice; if
-  soffice is not on PATH, set SOFFICE_PATH to its binary.
+Touying is a Typst package for slide decks. The deck is one .typ file and Typst renders it to PDF:
+it looks the same everywhere, keeps fonts and layout exactly as designed, and plays in any PDF
+viewer. A deck whose text must stay editable in PowerPoint is format='pptx', not Touying.
 
-How Marp works:
-- One Markdown file. Separate slides with a line of three dashes (---).
-- A YAML front matter block sets the deck options:
-    ---
-    marp: true
-    theme: default        # default, gaia, uncover, or a custom CSS theme
-    paginate: true
-    size: 16:9
-    ---
-- Per-slide directives go in an HTML comment: <!-- _class: lead --> for a title slide,
-  <!-- _backgroundColor: #123 --> to tint one slide.
-- Customize with a CSS theme or an inline <style> block; keep it sober (two to four colors, one
-  accent), the same anti-AI visual rules as any graphic.
-- For images, follow the images guide: search free sources first, generate with AI only if asked.
+How a deck is written:
+    #import "@preview/touying:0.8.1": *
+    #import themes.simple: *
 
-Export with marp-cli:
-- PDF:  marp deck.md --pdf --allow-local-files -o deck.pdf
-- PPTX (slides as images): marp deck.md --pptx -o deck.pptx
-- PPTX (editable text, experimental, needs LibreOffice): marp deck.md --pptx --pptx-editable -o deck.pptx
-- HTML: marp deck.md -o deck.html
-- Live preview while writing: marp -p -w deck.md
+    #show: simple-theme.with(aspect-ratio: "16-9")
+
+    = Section title
+
+    == Slide title
+
+    - A point
+    #pause
+    - Shown on the next step
+
+    #speaker-note[What to say on this slide.]
+- `=` opens a section slide, `==` a slide; `#pause` splits a slide into reveal steps.
+- Themes: simple, metropolis, dewdrop, university, aqua, stargazer (themes.<name>, then
+  <name>-theme.with(...)). Keep it sober: two to four colors, one accent, the same anti-AI visual
+  rules as any graphic.
+- Images: #image("/areas/<area>/slides/<work>/figure.png", width: 60%), a path from the
+  workspace root. For images, follow the images guide: free sources first, AI only if asked.
+
+Export from the workspace root (Typst reads no file outside --root):
+- PDF: typst compile --root . areas/<area>/slides/<work>/deck.typ areas/<area>/out/deck.pdf
+- One PNG per slide: typst compile --root . <deck>.typ "slide-{p}.png"
+- Live rebuild while writing: typst watch --root . <deck>.typ
 
 Content: apply the writing rules (human voice, vary sentence length, no filler). One idea per
 slide, a readable title, few words, and let a figure or a short list carry the point.
@@ -295,7 +300,8 @@ Reference list (hanging indent, alphabetical by surname). Italics are marked wit
 - Web page: Author, A. A. (Year, Month Day). *Title of the page*. Site Name. URL
 
 Rules: citation keys without spaces (surname2020). Don't cite what you can't verify. For automatic
-formatting use a reference manager, or a .bib plus apa.csl with pandoc.
+formatting use a reference manager, a .bib plus apa.csl with pandoc, or Typst, which reads the .bib
+itself.
 
 Links: before delivering, run check_links over the reference list or the .bib. A URL that does not
 answer is cited with the copy the Internet Archive holds (https://web.archive.org/web/<date>/<url>),
@@ -354,10 +360,10 @@ can carry more than one at a time.
    institution expects, then pick the engine for that answer. Word that will be uploaded or
    corrected: `render_document` with format='docx' on the institution's template (rule 10). Long
    prose with an automatic bibliography from `.bib`: pandoc with `--reference-doc` and
-   `--citeproc`. Strict academic typesetting: LaTeX/apa7. A designed PDF: `render_document` with
-   format='report'. Slides: PowerPoint on the institution's template with format='pptx'; a visual
-   Markdown deck: Marp (PDF recommended); a technical PDF deck: format='slides'. See
-   `study_guide` topics `documents` and `slides`.
+   `--citeproc`. Strict academic typesetting: Typst with `templates/paper-apa7.typ`. A designed
+   PDF: `render_document` with format='report'. Slides: PowerPoint on the institution's template
+   with format='pptx'; a visual deck: Touying (Typst, PDF); a technical PDF deck: format='slides'.
+   See `study_guide` topics `documents` and `slides`.
 8. Briefs arrive as photos and short messages. Before producing anything, read the whole brief
    (every image and attachment), restate in three lines what is asked (deliverable, format and
    norm, length, members, deadline), confirm it with the user, and record it in the work file.
@@ -382,7 +388,7 @@ can carry more than one at a time.
 
 - `conventions/` - writing rules (anti-AI) and the APA quick guide.
 - `styles/` - how to fetch `apa.csl` for pandoc.
-- `templates/` - the institution's `.docx` and `.pptx` formats, plus `paper-apa7.tex` and
+- `templates/` - the institution's `.docx` and `.pptx` formats, plus `paper-apa7.typ` and
   `concept-map-example.json`.
 - `tools/` - modules shared by several works (see `tools/README.md`); `workspace_status` lists them.
 - `memory/` - `profile.md` (the student, preferences, template replacements), `log.md` (standing
@@ -398,7 +404,7 @@ The `study` MCP server (the `study@custom-mcps` plugin, which also brings the `o
 burstiness, grammar_check, final_check, study_guide, concept_map, cite, image_search,
 render_document (report and slides as PDF, docx and pptx on a template), template_inspect, toolkit,
 and the workspace tools (workspace_init, area_add, reference_add, workspace_status). Call `toolkit`
-to see what else to install for documents, slides, research, diagrams, LaTeX, and grammar
+to see what else to install for documents, slides, research, diagrams, Typst, and grammar
 (LanguageTool).
 """
 
@@ -469,30 +475,28 @@ Then use it: pandoc essay.md --citeproc --bibliography=areas/<area>/references.b
 --csl=styles/apa.csl -o essay.docx
 """
 
-PAPER_APA7_TEX = r"""\documentclass[stu,12pt]{apa7}
-\usepackage[american]{babel}
-\usepackage{csquotes}
-\usepackage[style=apa,backend=biber]{biblatex}
-% point this to the bibliography of your area, e.g. ../areas/<area>/references.bib
-\addbibresource{references.bib}
+PAPER_APA7_TYP = """#import "@preview/versatile-apa:7.2.0": abstract-page, title-page, versatile-apa
 
-\title{Working title}
-\shorttitle{Short title}
-\author{Author Name}
-\affiliation{Institution}
-\course{Course}
-\professor{Professor}
-\duedate{\today}
+#set document(title: [Working Title])
 
-\abstract{One short paragraph summarizing the work.}
+#show: versatile-apa.with(running-head: [Short title])
 
-\begin{document}
-\maketitle
+#title-page(
+  authors: ((name: [Author Name], affiliations: "ID-1"),),
+  affiliations: ("ID-1": [Institution]),
+  course: [Course],
+  instructor: [Professor],
+  due-date: datetime.today().display(),
+)
 
-Body text. Cite a source with \parencite{key2024}. Vary your sentence length and avoid AI tells.
+#abstract-page[One short paragraph summarizing the work.]
 
-\printbibliography
-\end{document}
+= Introduction
+
+Body text. Cite a source with @key2024, or as Author (Year) with #cite(<key2024>, form: "prose").
+Vary your sentence length and avoid AI tells.
+
+#bibliography("/areas/<area>/references.bib", title: [References])
 """
 
 CONCEPT_MAP_EXAMPLE = """{

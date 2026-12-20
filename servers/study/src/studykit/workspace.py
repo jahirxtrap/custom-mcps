@@ -8,6 +8,8 @@ import unicodedata
 from pathlib import Path
 from typing import Any
 
+from pypdfium2 import PdfDocument, PdfiumError
+
 from .assets import (
     APA_CSL_README,
     BIB_HEADER,
@@ -17,7 +19,7 @@ from .assets import (
     KNOWLEDGE_TEMPLATE,
     MEMORY_LOG,
     MEMORY_PROFILE,
-    PAPER_APA7_TEX,
+    PAPER_APA7_TYP,
     TOOLS_README,
     VISUAL_GUIDE,
     WORKS_README,
@@ -25,7 +27,7 @@ from .assets import (
     WRITING_RULES,
 )
 from .cite import bibtex_entry, bibtex_key
-from .normalize import normalize_extracted
+from .normalize import PAGE_BREAK, normalize_extracted
 
 _PLAINTEXT = ("md", "markdown", "txt")
 _PANDOC = ("docx", "odt", "rtf", "html", "htm", "epub", "tex")
@@ -56,6 +58,14 @@ def _run(command: list[str]) -> bool:
         return False
 
 
+def _pdf_text(src: Path) -> str:
+    document = PdfDocument(src)
+    try:
+        return PAGE_BREAK.join(page.get_textpage().get_text_bounded() for page in document)
+    finally:
+        document.close()
+
+
 def _to_markdown(src: Path, key: str, md_dir: Path) -> str | None:
     md_dir.mkdir(parents=True, exist_ok=True)
     ext = src.suffix.lower().lstrip(".")
@@ -63,8 +73,11 @@ def _to_markdown(src: Path, key: str, md_dir: Path) -> str | None:
     if ext in _PLAINTEXT:
         out.write_text(src.read_text(encoding="utf-8", errors="replace"), encoding="utf-8", newline="\n")
         return str(out)
-    if ext == "pdf" and shutil.which("pdftotext") and _run(["pdftotext", str(src), str(out)]):
-        extracted = out.read_text(encoding="utf-8", errors="replace")
+    if ext == "pdf":
+        try:
+            extracted = _pdf_text(src)
+        except PdfiumError:
+            return None
         out.write_text(normalize_extracted(extracted), encoding="utf-8", newline="\n")
         return str(out)
     if ext in _PANDOC and shutil.which("pandoc"):
@@ -79,6 +92,7 @@ def _create_area(root: Path, name: str) -> str:
     base = root / "areas" / slug
     (base / "library" / "sources").mkdir(parents=True, exist_ok=True)
     (base / "library" / "md").mkdir(parents=True, exist_ok=True)
+    (base / _OUT).mkdir(exist_ok=True)
     _write_if_absent(base / "knowledge.md", KNOWLEDGE_TEMPLATE.format(area=name))
     _write_if_absent(base / "references.bib", BIB_HEADER.format(area=name))
     _write_if_absent(base / "library" / "INDEX.md", INDEX_TEMPLATE.format(area=name))
@@ -97,7 +111,7 @@ def workspace_init(path: str, areas: list[str] | None = None) -> dict[str, Any]:
         root / "memory" / "profile.md": MEMORY_PROFILE,
         root / "memory" / "log.md": MEMORY_LOG,
         root / "memory" / "works" / "README.md": WORKS_README,
-        root / "templates" / "paper-apa7.tex": PAPER_APA7_TEX,
+        root / "templates" / "paper-apa7.typ": PAPER_APA7_TYP,
         root / "templates" / "concept-map-example.json": CONCEPT_MAP_EXAMPLE,
         root / "tools" / "README.md": TOOLS_README,
     }

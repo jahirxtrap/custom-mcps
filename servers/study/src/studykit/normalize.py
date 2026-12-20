@@ -5,7 +5,7 @@ import re
 import unicodedata
 from collections import Counter
 
-_PAGE_BREAK = "\f"
+PAGE_BREAK = "\f"
 _EDGE_LINES = 2
 _MIN_REPEATS = 3
 _REPEAT_SHARE = 0.4
@@ -105,7 +105,7 @@ def _reflow(text: str) -> str:
 
 def normalize_extracted(text: str) -> str:
     text = text.replace("\r\n", "\n").replace("\r", "\n")
-    pages = [_lines(page) for page in text.split(_PAGE_BREAK)]
+    pages = [_lines(page) for page in text.split(PAGE_BREAK)]
     furniture = _furniture(pages)
     pages = [_without_furniture(lines, furniture) for lines in pages]
     pages = _without_page_numbers(pages)

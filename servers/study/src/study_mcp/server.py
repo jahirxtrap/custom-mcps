@@ -26,6 +26,7 @@ from studykit import (
     render_document as _render_document,
     study_guide as _study_guide,
     toolkit as _toolkit,
+    toolkit_groups as _toolkit_groups,
     workspace_init as _workspace_init,
     workspace_status as _workspace_status,
     writing_check as _writing_check,
@@ -44,7 +45,7 @@ mcp = FastMCP(
         "area_add adds a subject to it. render_document builds PDFs (report, slides) and editable "
         "Word and PowerPoint (docx, pptx) on the institution's own template, which template_inspect "
         "describes first. The external dependencies live outside this server -- toolkit is the "
-        "catalog of what to install (pandoc, LaTeX, Marp, diagram CLIs, LanguageTool) and which "
+        "catalog of what to install (Typst, pandoc, diagram CLIs, LanguageTool) and which "
         "ones need a key. Read study_guide before writing or building anything, and "
         "study_guide('assignment') before reading a brief that arrives as a photo. final_check runs "
         "the three text checks once over the finished text before delivering, never paragraph by "
@@ -104,8 +105,8 @@ def final_check(text: str, language: str) -> str:
 def study_guide(topic: str = "") -> str:
     """Return embedded, area-agnostic study guidance, all of it or one topic: writing (human voice /
     anti-AI) / citations (APA 7) / structure (academic) / visual (organizers) / images (search free
-    sources first, AI only on request) / slides (pptx on a template, Marp, ReportLab) / documents
-    (docx on a template, pandoc, LaTeX, ReportLab) / assignment (reading a brief that arrives as a
+    sources first, AI only on request) / slides (pptx on a template, Touying, ReportLab) / documents
+    (docx on a template, pandoc, Typst, ReportLab) / assignment (reading a brief that arrives as a
     photo, confirming it, recording it)."""
     return _study_guide(topic)
 
@@ -119,12 +120,12 @@ def template_inspect(path: str) -> str:
     return json.dumps(_inspect_template(path))
 
 
-@mcp.tool
+@mcp.tool(
+    description=f"List the ecosystem to install for full academic work ({', '.join(_toolkit_groups())}): "
+    "install commands, which need an API key, how to get it and how to configure it. Pass a group name to "
+    "filter. Run servers/study/setup.py to automate it."
+)
 def toolkit(topic: str = "") -> str:
-    """List the ecosystem to install for full academic work (documents, slides, research, citations,
-    diagrams, latex, images, video, humanize, grammar): install commands, which need an API key, how
-    to get it and how to configure it. Pass a group name to filter. Run servers/study/setup.py to
-    automate it."""
     return _toolkit(topic)
 
 
@@ -221,7 +222,7 @@ def area_add(path: str, name: str) -> str:
 def reference_add(path: str, area: str, fields: str, file: str = "") -> str:
     """Register a reference in an area's library: append a BibTeX entry and an index row, copy the
     original into library/sources, and convert it to readable Markdown in library/md (txt/md by copy;
-    pdf via pdftotext; docx/odt/rtf/html/epub/tex via pandoc, if on PATH). 'fields' is JSON
+    pdf read in-process; docx/odt/rtf/html/epub/tex via pandoc, if on PATH). 'fields' is JSON
     (type/authors/year/title/...); 'file' is an optional path to the source document."""
     data = json.loads(fields)
     return json.dumps(_reference_add(path, area, data, file))

@@ -64,7 +64,7 @@ custom-mcps/                      # uv workspace root (virtual project, package 
 | server | `i18n` | Keep translation locales in sync (agnostic); read-only. Tools: `locale_diff`, `completeness`, `check_format`, `find_unused`, `i18n_guide`. |
 | library | `convkit` | Developer-convention guides (topic, index, core digest) + git/static checks (multi-stack) + comment/docstring detector (Python by tokenizer and ast, the rest by comment family) + hard-capacity detector (fixed-width pads, two-digit years, short caps, 16-bit counters, unpaged job LIMITs, COUNT+1; migrations read as a history, superseded and dropped definitions left out; its length floors are the ones the `limits` guide states); no deps. |
 | server | `devkit` | Development conventions + the checks that verify them; read-only. Tools: `conventions`, `commit_style`, `find_hardcoded`, `find_inconsistent`, `find_format`, `find_duplication`, `find_comments`, `find_limits`. Its `hooks/hooks.json` prints the core digest at `SessionStart` and warns from `PostToolUse` when an edit adds comments. |
-| library | `studykit` | Area- and language-agnostic study toolkit: AI-tell + burstiness checks, LanguageTool grammar check (optional, by URL or jar, Markdown stripped first), extracted-text cleanup, APA citations, concept-map render, ReportLab report/deck typesetting, Word and PowerPoint on a template (python-docx, python-pptx) with template inspection, free-image sourcing, reference links opened live with an Internet Archive fallback, multi-area workspace with a derived inventory. |
+| library | `studykit` | Area- and language-agnostic study toolkit: AI-tell + burstiness checks, LanguageTool grammar check (optional, by URL or jar, Markdown stripped first), PDF text read in-process (pypdfium2) and cleaned up, APA citations, concept-map render, ReportLab report/deck typesetting, Word and PowerPoint on a template (python-docx, python-pptx) with template inspection, free-image sourcing, reference links opened live with an Internet Archive fallback, multi-area workspace with a derived inventory. |
 | server | `study` | Academic study work by data (agnostic). Tools: `writing_check`, `burstiness`, `grammar_check`, `final_check`, `study_guide`, `concept_map`, `render_document`, `template_inspect`, `cite`, `check_links`, `image_search`, `toolkit`, `workspace_init`, `area_add`, `reference_add`, `workspace_status`. |
 | library | `formkit` | Low-poly 3D toolkit: spec->primitives compile, software iso/silhouette renderer (Pillow+NumPy), design principles, Godot def. |
 | server | `buildkit` | Design low-poly 3D structures by data (agnostic). Tools: `design_guide`, `search_reference`, `render_preview`, `check`, `godot_def`. |
@@ -135,8 +135,9 @@ Never hardcode a client, URL, or shared folder into a server.
 3. **No comments.** Self-explanatory names; a short docstring only when it genuinely helps.
    Never inline `#` comments.
 4. **Free dependencies that install as wheels on every platform, no native builds.** Pillow is the
-   raster stack; in `studykit`, ReportLab (BSD, `py3-none-any`) is the PDF stack and python-docx /
-   python-pptx (MIT, on lxml's wheels) the Office stack. No paid services, nothing that needs a
+   raster stack; in `studykit`, ReportLab (BSD, `py3-none-any`) is the PDF stack, pypdfium2 (BSD /
+   Apache, wheels down to Windows ARM and musl) reads PDFs, and python-docx / python-pptx (MIT, on
+   lxml's wheels) the Office stack. No paid services, nothing that needs a
    system install to work. Optional integrations (an Aseprite-CLI importer, LanguageTool) load only
    if the tool is on PATH or configured.
 5. **Relative/temp paths.** Never hardcode machine paths; scratch output goes to the system

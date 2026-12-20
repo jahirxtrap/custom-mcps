@@ -7,6 +7,7 @@ import urllib.error
 from pathlib import Path
 
 import pytest
+from reportlab.pdfgen import canvas
 from studykit import (
     area_add,
     bibtex_entry,
@@ -26,7 +27,6 @@ from studykit import (
     render_document,
     study_guide,
     toolkit,
-    workspace,
     workspace_init,
     workspace_status,
     writing_check,
@@ -163,10 +163,10 @@ def test_study_guide_images_and_slides_topics():
     assert "pollinations" in images
     assert study_guide("photos") == study_guide("images")
     slides = study_guide("slides").lower()
-    assert "marp" in slides
-    assert "pdf" in slides
-    assert study_guide("marp") == study_guide("slides")
-    assert "marp" in toolkit("slides").lower()
+    assert "touying" in slides and "--root" in slides
+    assert "pdf" in slides and "marp" not in slides
+    assert study_guide("touying") == study_guide("slides")
+    assert "touying" in toolkit("slides").lower() and "chrom" not in toolkit().lower()
 
 
 def test_render_document_report(tmp_path):
@@ -250,7 +250,9 @@ def test_workspace_lifecycle(tmp_path):
     assert "CLAUDE.md" in info["created"]
     assert info["areas"] == ["cell-biology"]
     assert (tmp_path / "areas" / "cell-biology" / "knowledge.md").exists()
-    assert (tmp_path / "templates" / "paper-apa7.tex").exists()
+    assert (tmp_path / "areas" / "cell-biology" / "out").is_dir()
+    template = (tmp_path / "templates" / "paper-apa7.typ").read_text(encoding="utf-8")
+    assert "@preview/versatile-apa:" in template and "#bibliography(" in template
 
     area_add(str(tmp_path), "World History")
     result = reference_add(
@@ -286,29 +288,43 @@ def test_reference_add_copies_and_converts_source(tmp_path):
     assert "reference content" in md.read_text(encoding="utf-8")
 
 
-def test_reference_add_reads_pdf_in_order_and_cleans_it(tmp_path, monkeypatch):
-    workspace_init(str(tmp_path), ["History"])
-    source = tmp_path / "paper.pdf"
-    source.write_bytes(b"%PDF-1.4")
-    commands = []
+def _pdf(path: Path, pages: list[list[str]]) -> Path:
+    document = canvas.Canvas(str(path))
+    for lines in pages:
+        for row, line in enumerate(lines):
+            document.drawString(72, 760 - 16 * row, line)
+        document.showPage()
+    document.save()
+    return path
 
-    def fake_run(command):
-        commands.append(command)
-        Path(command[-1]).write_text(
-            "Header\nA line that goes\non and on. 1\fHeader\nMore text.\n2\fHeader\nEnd.\n3", encoding="utf-8"
-        )
-        return True
 
-    monkeypatch.setattr(workspace, "_run", fake_run)
-    monkeypatch.setattr(workspace.shutil, "which", lambda name: "/usr/bin/pdftotext")
+def _add_pdf(tmp_path: Path, pages: list[list[str]]) -> str:
+    workspace_init(str(tmp_path / "ws"), ["History"])
     result = reference_add(
-        str(tmp_path),
+        str(tmp_path / "ws"),
         "History",
         {"type": "book", "authors": ["Carr, E. H."], "year": 1961, "title": "What is history"},
-        file=str(source),
+        file=str(_pdf(tmp_path / "paper.pdf", pages)),
     )
-    assert commands[0][:2] == ["pdftotext", str(source)]
-    assert Path(result["markdown"]).read_text(encoding="utf-8") == "A line that goes on and on.\n\nMore text.\n\nEnd.\n"
+    return Path(result["markdown"]).read_text(encoding="utf-8")
+
+
+def test_reference_add_reads_pdf_in_order_and_cleans_it(tmp_path):
+    pages = [["Header", "A line that goes", "on and on.", "1"], ["Header", "More text.", "2"], ["Header", "End.", "3"]]
+    assert _add_pdf(tmp_path, pages) == "A line that goes on and on.\n\nMore text.\n\nEnd.\n"
+
+
+def test_reference_add_keeps_non_ascii_letters_from_a_pdf(tmp_path):
+    letters = "à é î õ ü ç ø å ß Ä Ö Ñ"
+    assert _add_pdf(tmp_path, [[letters]]).strip() == letters
+
+
+def test_reference_add_skips_an_unreadable_pdf(tmp_path):
+    workspace_init(str(tmp_path / "ws"), ["History"])
+    broken = tmp_path / "broken.pdf"
+    broken.write_bytes(b"%PDF-1.4 not really")
+    result = reference_add(str(tmp_path / "ws"), "History", {"type": "book", "title": "T"}, file=str(broken))
+    assert result["source_copied"] and result["markdown"] is None
 
 
 def test_normalize_extracted_removes_page_furniture_and_reflows():

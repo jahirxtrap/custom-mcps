@@ -24,10 +24,10 @@ the `toolkit` tool tells you exactly what to install.
 | `cite` | `fields=""`, `doi=""` | APA 7 reference + in-text + BibTeX from fields, or resolve a DOI to BibTeX (network). |
 | `check_links` | `text=""`, `path=""` | Open every URL in a text or under a path (a `.bib`, a Markdown file, a work folder; DOIs as doi.org links) and report the ones that do not answer: status or error, `file:line`, and the latest Internet Archive copy as the URL to cite instead. Only a 2xx passes; the status is reported, not judged. DOIs are checked at the registry; private hosts and credentialed URLs are never opened (network). |
 | `image_search` | `subject`, `kind=""` | Brief for sourcing a real image from free, openly licensed providers (Wikimedia Commons, Openverse, Google reusable, Flickr): search/API URLs + licensing checklist; AI only when explicitly asked. |
-| `toolkit` | `topic=""` | The ecosystem to install (documents, slides, research, citations, diagrams, latex, images, video, humanize, grammar): commands, API keys, how to configure them. |
+| `toolkit` | `topic=""` | The ecosystem to install (documents, slides, research, citations, diagrams, typst, images, video, humanize, grammar): commands, API keys, how to configure them. |
 | `workspace_init` | `path`, `areas=""` | Scaffold a multi-area study workspace (conventions, styles, memory, areas) with a generated CLAUDE.md. |
 | `area_add` | `path`, `name` | Add a study area with its knowledge base and reference library. |
-| `reference_add` | `path`, `area`, `fields`, `file=""` | Register a reference (BibTeX + index row, copy source, convert it to readable Markdown: pdftotext in reading order plus a cleanup of repeated headers, page numbers, broken lines and ligatures, or pandoc). |
+| `reference_add` | `path`, `area`, `fields`, `file=""` | Register a reference (BibTeX + index row, copy source, convert it to readable Markdown: PDFs read in-process with pypdfium2, every Unicode character kept, plus a cleanup of repeated headers, page numbers, broken lines and ligatures; other formats through pandoc). |
 | `workspace_status` | `path` | What the workspace really holds: per area its references, sources, works by folder, scripts and deliverables by type; at the root the templates, the shared `tools/` modules with their docstring line, and the work files by status. |
 
 ## The workspace
@@ -40,14 +40,13 @@ subjects at once):
 ├── CLAUDE.md              # how to work here: briefs, engines, generators, templates, memory
 ├── conventions/          # writing-rules.md (anti-AI) + citation-apa.md
 ├── styles/apa.csl        # APA style for pandoc (downloaded by setup)
-├── templates/            # the institution's .docx and .pptx formats, paper-apa7.tex, concept-map-example.json
+├── templates/            # the institution's .docx and .pptx formats, paper-apa7.typ, concept-map-example.json
 ├── tools/                # modules shared by several works, listed by workspace_status from their docstring
 ├── memory/               # profile.md, log.md (open items) and works/ (one file per delivered work, with frontmatter)
 ├── areas/<area>/         # knowledge.md, references.bib, library/{INDEX.md,sources/,md/},
 │                         # documents/<work>/ and slides/<work>/ (scripts + intermediates), out/ (final files)
 ├── external/video-audio-mcp # ffmpeg-based editing MCP, cloned by setup --all
 ├── .mcp.json             # only video-audio, when setup --all cloned it
-├── puppeteer-config.json # --no-sandbox for headless mermaid (mmdc)
 └── .claude/skills/        # project-scoped skills
 ```
 
@@ -97,14 +96,15 @@ waits for a server; `setup.py` starts them once so they are cached before the fi
 environment. The server never stores secrets.
 
 The `toolkit` tool is the catalog of everything else; `servers/study/setup.py` is its executable
-form. `servers/study/setup.py --workspace <dir> [--all] [--mermaid] [--skills-from <dir>]` keeps
-that inside one workspace, and registers no server there: the plugin provides them, so the workspace
-works the same however the server is installed. **Basics** write `.env` (CHROME_PATH for Marp),
-`TOOLKIT.md`, `puppeteer-config.json`, download `styles/apa.csl`, create `.claude/skills/`, and
-install `markmap` locally. **`--all`** also clones the `video-audio` MCP into `external/`, installs
-`mermaid` + `Marp` locally, installs the system CLIs (pandoc, ffmpeg, graphviz, LibreOffice for
-editable PPTX), and installs skill
-plugins via `claude plugin install` (deep-research via superpowers). Plugin skills install at user
+form. `servers/study/setup.py --workspace <dir> [--all] [--skills-from <dir>]` keeps that inside
+one workspace, and registers no server there: the plugin provides them, so the workspace works the
+same however the server is installed. **Basics** write `TOOLKIT.md`, download `styles/apa.csl`,
+create `.claude/skills/`, and install the light tools: the official release binaries of Typst
+(APA papers with versatile-apa, decks with Touying), `mmdr` (Mermaid diagrams), `resvg` (SVG to
+PNG) and `oxipng` (smaller PNGs) into `~/.local/bin`, picked for the system and architecture, about
+70 MB together, no browser and no Node. **`--all`** also clones the `video-audio` MCP into
+`external/`, installs the system CLIs (pandoc, ffmpeg, graphviz), and installs skill plugins via
+`claude plugin install` (deep-research via superpowers). Plugin skills install at user
 scope and apply everywhere; `--skills-from` copies your own skill folders in for a portable bundle.
 
 ## Choosing an engine
@@ -116,14 +116,14 @@ There is no default. Before building a document or a deck, the server's guidance
 |---|---|
 | Word on the institution's format: cover, logos, headers and styles kept, content added | `render_document` docx + `template_inspect` |
 | Long Markdown prose with automatic APA citations from `.bib` | pandoc (+ `--reference-doc`) |
-| Strict APA 7 paper or thesis | LaTeX (TinyTeX + apa7) |
+| Strict APA 7 paper or thesis, references read from `.bib` | Typst + versatile-apa (`templates/paper-apa7.typ`) |
 | Designed PDF: report, dossier, data-driven document | `render_document` report (ReportLab) |
 | PowerPoint on the institution's template, editable | `render_document` pptx + `template_inspect` |
-| Visual deck without an institutional template | Marp |
+| Visual deck without an institutional template | Touying (Typst) |
 | Technical deck: vector charts, reveal builds, exact layout | `render_document` slides (ReportLab) |
 
 ReportLab, python-docx and python-pptx ship with the server (studykit dependencies installed as
-wheels) and need no system install: no LaTeX, no Chromium, no Office. None of them reads BibTeX or
+wheels) and need no system install: no TeX, no browser, no Office. None of them reads BibTeX or
 processes CSL — build the reference strings with `cite` or pandoc first, then pass them in. The
 institution's format is a file the student hands over once, kept in `templates/`; the server knows
 how to open one and write on it, never whose it is.

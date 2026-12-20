@@ -3,25 +3,23 @@
 The plugin (study@custom-mcps) brings the study, openalex and semantic-scholar servers and holds
 the optional keys and the LanguageTool location in its options (claude plugin configure). This
 script installs the rest. Tiers: a default run installs the light basics; `--all` installs
-everything that can be automated (heavier CLIs, slide tools, mermaid, and skills via
-`claude plugin install`). Things a script cannot install (proprietary skills without a known
-marketplace, web-only services) are always reported, never faked.
+everything that can be automated (system CLIs, video-audio and skills via `claude plugin
+install`). Things a script cannot install (proprietary skills without a known marketplace,
+web-only services) are always reported, never faked.
 
   uv run python servers/study/setup.py [--all]
-      Global: install the CLIs, npm tools and skill plugins (prompting unless --all).
+      Global: install the light tools, the CLIs and the skill plugins (prompting unless --all).
 
-  uv run python servers/study/setup.py --workspace <dir> [--all] [--mermaid] [--latex] [--skills-from <dir>]
-      Workspace-scoped: keep config inside <dir> (.env with CHROME_PATH for Marp, TOOLKIT.md,
-      .gitignore, puppeteer-config.json, styles/apa.csl, .claude/skills, and .mcp.json only for
-      video-audio when --all cloned it) and install npm tools under <dir>/node_modules.
-      Basics install markmap + Marp and repair pandoc when it is older than 2.11; --mermaid adds
-      mermaid, --latex adds TinyTeX, and --all adds every one of those plus the system CLIs,
+  uv run python servers/study/setup.py --workspace <dir> [--all] [--skills-from <dir>]
+      Workspace-scoped: keep config inside <dir> (TOOLKIT.md, .gitignore, styles/apa.csl,
+      .claude/skills, and .mcp.json only for video-audio when --all cloned it). Basics install the
+      light tools (typst, mmdr, resvg, oxipng: official release binaries into ~/.local/bin, no
+      browser, no Node) and repair pandoc when it is older than 2.11; --all adds the system CLIs,
       video-audio and the skill plugins.
 """
 from __future__ import annotations
 
 import json
-import os
 import platform as platform_module
 import shutil
 import subprocess
@@ -29,16 +27,15 @@ import sys
 import tarfile
 import tempfile
 import urllib.request
+import zipfile
 from pathlib import Path
 
 from studykit import toolkit
 
-ROOT = Path(__file__).resolve().parents[2]
 PLUGIN_SERVERS = Path(__file__).resolve().parent / ".mcp.json"
 PLUGIN_ROOT_VAR = "${CLAUDE_PLUGIN_ROOT}"
 WARM_TIMEOUT = 300
 CLAUDE = shutil.which("claude") or "claude"
-NPM = shutil.which("npm")
 GIT = shutil.which("git")
 UV = shutil.which("uv")
 VIDEO_AUDIO_REPO = "https://github.com/misbahsy/video-audio-mcp.git"
@@ -48,45 +45,25 @@ APA_CSL_URL = "https://raw.githubusercontent.com/citation-style-language/styles/
 
 USER_AGENT = "study-setup"
 PANDOC_MIN = (2, 11)
-PANDOC_LATEST_API = "https://api.github.com/repos/jgm/pandoc/releases/latest"
-TINYTEX_URL = "https://yihui.org/tinytex/install-bin-unix.sh"
-LATEX_PACKAGES = [
-    "apa7",
-    "biber",
-    "biblatex",
-    "biblatex-apa",
-    "booktabs",
-    "caption",
-    "csquotes",
-    "endfloat",
-    "fancyhdr",
-    "pgf",
-    "scalerel",
-    "threeparttable",
-    "babel-english",
-    "babel-spanish",
-    "hyphen-spanish",
-]
+RELEASES_API = "https://api.github.com/repos/{repo}/releases/latest"
 LOCAL_BIN = Path.home() / ".local" / "bin"
+ARCH = "aarch64" if platform_module.machine().lower() in ("aarch64", "arm64") else "x86_64"
+TRIPLE = {"win": "pc-windows-msvc", "mac": "apple-darwin", "linux": "unknown-linux"}[PLATFORM]
+OS_NAME = {"win": "win", "mac": "macos", "linux": "linux"}[PLATFORM]
+ARCHIVES = (".zip", ".tar.gz", ".tar.xz")
+
+LIGHT_TOOLS = [
+    {"bin": "typst", "repo": "typst/typst", "asset": "typst-{arch}-{triple}", "for": "APA papers and decks"},
+    {"bin": "mmdr", "repo": "1jehuang/mermaid-rs-renderer", "asset": "mmdr-{arch}-{triple}", "for": "diagrams"},
+    {"bin": "resvg", "repo": "linebender/resvg", "asset": "resvg-{os}-{arch}", "for": "SVG to PNG"},
+    {"bin": "oxipng", "repo": "oxipng/oxipng", "asset": "-{arch}-{triple}", "for": "smaller PNGs"},
+]
 
 CLI_TOOLS = [
     {"bin": "pandoc", "win": "JohnMacFarlane.Pandoc", "mac": "pandoc", "linux": "pandoc"},
     {"bin": "ffmpeg", "win": "Gyan.FFmpeg", "mac": "ffmpeg", "linux": "ffmpeg"},
     {"bin": "dot", "label": "graphviz", "win": "Graphviz.Graphviz", "mac": "graphviz", "linux": "graphviz"},
-    {
-        "bin": "soffice",
-        "label": "libreoffice",
-        "win": "TheDocumentFoundation.LibreOffice",
-        "mac": "libreoffice",
-        "linux": "libreoffice",
-    },
 ]
-
-ENV_HEADER = (
-    "# Values the study setup records for this workspace (CHROME_PATH for Marp). Keys and the\n"
-    "# LanguageTool location live in the study plugin's options: claude plugin configure\n"
-    "# study@custom-mcps. This file is gitignored, never commit it."
-)
 
 SKILL_PLUGINS = [
     {
@@ -145,19 +122,73 @@ def download(url: str, dest: Path) -> bool:
         return False
 
 
-def read_env(path: Path) -> dict[str, str]:
-    values: dict[str, str] = {}
-    if path.exists():
-        for line in path.read_text(encoding="utf-8").splitlines():
-            if "=" in line and not line.lstrip().startswith("#"):
-                key, value = line.split("=", 1)
-                values[key.strip()] = value.strip()
-    return values
+def fragments(pattern: str) -> list[str]:
+    """Asset name parts for this system; Windows and macOS on ARM fall back to the x86_64 build."""
+    archs = [ARCH] if ARCH == "x86_64" or PLATFORM == "linux" else [ARCH, "x86_64"]
+    return [pattern.format(arch=arch, triple=TRIPLE, os=OS_NAME) for arch in archs]
 
 
-def write_env(path: Path, values: dict[str, str]) -> None:
-    lines = [ENV_HEADER, "", *(f"{key}={value}" for key, value in values.items() if value)]
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+def pick_asset(names: list[str], parts: list[str]) -> str | None:
+    for part in parts:
+        found = [name for name in names if part in name and name.endswith(ARCHIVES)]
+        found.sort(key=lambda name: "musl" not in name)
+        if found:
+            return found[0]
+    return None
+
+
+def binary_from(archive: Path, exe: str) -> bytes | None:
+    if archive.name.endswith(".zip"):
+        with zipfile.ZipFile(archive) as bundle:
+            member = next((info for info in bundle.infolist() if Path(info.filename).name == exe), None)
+            return bundle.read(member) if member else None
+    with tarfile.open(archive) as bundle:
+        item = next((entry for entry in bundle.getmembers() if entry.isfile() and Path(entry.name).name == exe), None)
+        handle = bundle.extractfile(item) if item else None
+        return handle.read() if handle else None
+
+
+def install_release(binary: str, repo: str, parts: list[str]) -> bool:
+    exe = f"{binary}.exe" if PLATFORM == "win" else binary
+    request = urllib.request.Request(RELEASES_API.format(repo=repo), headers={"User-Agent": USER_AGENT})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            assets = {item["name"]: item["browser_download_url"] for item in json.load(response).get("assets", [])}
+    except Exception as error:
+        print(f"  ! {error}")
+        return False
+    name = pick_asset(list(assets), parts)
+    if not name:
+        print(f"  ! no {PLATFORM}-{ARCH} build in the latest {repo} release")
+        return False
+    with tempfile.TemporaryDirectory() as scratch:
+        archive = Path(scratch) / name
+        if not download(assets[name], archive):
+            return False
+        content = binary_from(archive, exe)
+    if content is None:
+        print(f"  ! {name} holds no {exe}")
+        return False
+    LOCAL_BIN.mkdir(parents=True, exist_ok=True)
+    (LOCAL_BIN / exe).write_bytes(content)
+    (LOCAL_BIN / exe).chmod(0o755)
+    return True
+
+
+def install_light_tools(auto: bool) -> None:
+    print(f"\n== light tools (release binaries -> {LOCAL_BIN}) ==")
+    for tool in LIGHT_TOOLS:
+        label = f"{tool['bin']} ({tool['for']})"
+        if shutil.which(tool["bin"]):
+            print(f"  {label}: already installed")
+            continue
+        if not (auto or confirm(f"install {label}?")):
+            print(f"  {label}: skipped (see TOOLKIT.md)")
+            continue
+        ok = install_release(tool["bin"], tool["repo"], fragments(tool["asset"]))
+        print(f"  {label}: {'installed' if ok else 'install manually (see TOOLKIT.md)'}")
+    if not shutil.which("typst") and (LOCAL_BIN / ("typst.exe" if PLATFORM == "win" else "typst")).exists():
+        print(f"  add {LOCAL_BIN} to PATH so the tools are found")
 
 
 def _ask(prompt: str) -> str | None:
@@ -217,37 +248,7 @@ def install_pandoc_local() -> bool:
     pandoc-citeproc filter; fetch the official static build into ~/.local/bin, no root needed."""
     if PLATFORM != "linux":
         return False
-    machine = platform_module.machine().lower()
-    arch = "arm64" if machine in ("aarch64", "arm64") else "amd64"
-    try:
-        with urllib.request.urlopen(PANDOC_LATEST_API, timeout=30) as response:
-            release = json.load(response)
-    except Exception as error:
-        print(f"  ! {error}")
-        return False
-    asset = next(
-        (item for item in release.get("assets", []) if item["name"].endswith(f"linux-{arch}.tar.gz")), None
-    )
-    if not asset:
-        print(f"  ! no linux-{arch} build in the latest release")
-        return False
-    with tempfile.TemporaryDirectory() as scratch:
-        archive = Path(scratch) / asset["name"]
-        if not download(asset["browser_download_url"], archive):
-            return False
-        with tarfile.open(archive) as bundle:
-            try:
-                bundle.extractall(scratch, filter="data")
-            except TypeError:
-                bundle.extractall(scratch)
-        found = next(Path(scratch).glob("pandoc-*/bin/pandoc"), None)
-        if not found:
-            print("  ! unexpected archive layout")
-            return False
-        LOCAL_BIN.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(found, LOCAL_BIN / "pandoc")
-        (LOCAL_BIN / "pandoc").chmod(0o755)
-    return True
+    return install_release("pandoc", "jgm/pandoc", [f"linux-{'arm64' if ARCH == 'aarch64' else 'amd64'}.tar.gz"])
 
 
 def ensure_pandoc(auto: bool) -> None:
@@ -266,71 +267,6 @@ def ensure_pandoc(auto: bool) -> None:
         print(f"  installed -> {LOCAL_BIN / 'pandoc'}  (ensure {LOCAL_BIN} is on PATH)")
     else:
         print("  install manually: https://github.com/jgm/pandoc/releases")
-
-
-def _tlmgr() -> str | None:
-    found = shutil.which("tlmgr")
-    if found:
-        return found
-    return next((str(path) for path in sorted((Path.home() / ".TinyTeX" / "bin").glob("*/tlmgr"))), None)
-
-
-def install_latex(auto: bool) -> None:
-    print("\n== LaTeX (TinyTeX, for strict APA 7 papers) ==")
-    if shutil.which("pdflatex") or shutil.which("xelatex"):
-        print("  already installed")
-        return
-    if PLATFORM == "win":
-        print("  manual: see https://yihui.org/tinytex/ (PowerShell installer)")
-        return
-    if not (auto or confirm("install TinyTeX (~200 MB, no root)?")):
-        print("  skipped (see TOOLKIT.md)")
-        return
-    with tempfile.TemporaryDirectory() as scratch:
-        script = Path(scratch) / "install-tinytex.sh"
-        if not download(TINYTEX_URL, script):
-            return
-        if not run(["sh", str(script)]):
-            print("  install failed; see https://yihui.org/tinytex/")
-            return
-    tlmgr = _tlmgr()
-    if not tlmgr:
-        print("  installed, but tlmgr is not on PATH yet; in a new shell run:"
-              f" tlmgr install {' '.join(LATEX_PACKAGES)}")
-        return
-    ok = run([tlmgr, "install", *LATEX_PACKAGES])
-    print(f"  TinyTeX installed; apa7 packages: {'ok' if ok else 'run tlmgr install manually'}")
-    run([tlmgr, "path", "add"])
-
-
-def install_npm(packages: list[str], prefix: Path | None = None) -> None:
-    location = f"local -> {prefix.name}/node_modules" if prefix else "global"
-    print(f"\n== npm tools ({location}) ==")
-    if not NPM:
-        print("  npm not found; install Node.js")
-        return
-    command = [NPM, "install", *(["--prefix", str(prefix)] if prefix else ["-g"]), *packages]
-    env = {**os.environ, "PUPPETEER_CACHE_DIR": str((prefix or ROOT) / ".cache" / "puppeteer")}
-    ok = run(command, env=env)
-    print(f"  {' '.join(packages)}: {'installed' if ok else 'FAILED (check network)'}")
-
-
-def record_chrome_path(workspace: Path) -> None:
-    """marp-cli ships no browser: it needs CHROME_PATH pointing at one. The puppeteer cache that
-    mermaid-cli fills is the only Chrome a workspace install is guaranteed to have."""
-    print("\n== Chrome for Marp (CHROME_PATH) ==")
-    cache = workspace / ".cache" / "puppeteer"
-    found = next((path for path in sorted(cache.rglob("chrome")) if path.is_file()), None)
-    if not found:
-        print("  no browser found; Marp can render HTML but not PDF/PPTX")
-        print("  fix: rerun with --mermaid (downloads Chrome), or set CHROME_PATH to your own")
-        return
-    env_path = workspace / ".env"
-    values = read_env(env_path)
-    values["CHROME_PATH"] = str(found)
-    write_env(env_path, values)
-    print(f"  CHROME_PATH={found}")
-    print(f"  recorded in {env_path.name}; export it before calling marp")
 
 
 def install_skills(auto: bool) -> None:
@@ -419,7 +355,7 @@ def write_skills_dir(workspace: Path, skills_from: str) -> None:
                 print(f"  {entry.name}: copied")
 
 
-def workspace_setup(workspace: Path, all_: bool, mermaid: bool, latex: bool, skills_from: str) -> None:
+def workspace_setup(workspace: Path, all_: bool, skills_from: str) -> None:
     workspace.mkdir(parents=True, exist_ok=True)
     print(f"Workspace setup -> {workspace}  (mode: {'all' if all_ else 'basics'})")
     if all_:
@@ -427,14 +363,7 @@ def workspace_setup(workspace: Path, all_: bool, mermaid: bool, latex: bool, ski
     write_mcp_json(workspace)
     warm_bundled_servers()
     (workspace / "TOOLKIT.md").write_text(toolkit() + "\n", encoding="utf-8", newline="\n")
-    (workspace / ".gitignore").write_text(
-        ".env\nnode_modules/\n.venv/\n.cache/\n*.png\n", encoding="utf-8", newline="\n"
-    )
-    puppeteer = {"args": ["--no-sandbox"]}
-    (workspace / "puppeteer-config.json").write_text(
-        json.dumps(puppeteer, indent=2) + "\n", encoding="utf-8", newline="\n"
-    )
-    print(f"wrote {workspace / 'puppeteer-config.json'}")
+    (workspace / ".gitignore").write_text(".env\n.venv/\n*.png\n", encoding="utf-8", newline="\n")
 
     styles = workspace / "styles"
     styles.mkdir(parents=True, exist_ok=True)
@@ -446,23 +375,15 @@ def workspace_setup(workspace: Path, all_: bool, mermaid: bool, latex: bool, ski
 
     write_skills_dir(workspace, skills_from)
 
-    packages = ["markmap-cli", "@marp-team/marp-cli"]
-    if all_ or mermaid:
-        packages.append("@mermaid-js/mermaid-cli")
-    install_npm(packages, prefix=workspace)
-    record_chrome_path(workspace)
-
+    install_light_tools(auto=True)
     ensure_pandoc(auto=all_)
-    if all_ or latex:
-        install_latex(auto=True)
 
     if all_:
         install_cli(auto=True)
         install_skills(auto=True)
     else:
         install_skills(auto=False)
-        print("\nbasics done. Run with --all to also clone video-audio, install mermaid, the system"
-              " CLIs, LaTeX and skills.")
+        print("\nbasics done. Run with --all to also clone video-audio, install the system CLIs and skills.")
     print("\nOpen this folder in Claude Code. The study plugin (study@custom-mcps) brings the study,"
           " openalex and semantic-scholar servers; keys and the LanguageTool location are its options:"
           " claude plugin configure study@custom-mcps. .mcp.json here only lists video-audio when cloned.")
@@ -472,18 +393,12 @@ def global_setup(all_: bool) -> None:
     print(f"Global ecosystem setup  (mode: {'all' if all_ else 'basics'})")
     print(f"platform={PLATFORM} interactive={INTERACTIVE}")
     warm_bundled_servers()
-    if all_:
-        install_cli(auto=True)
-        ensure_pandoc(auto=True)
-        install_latex(auto=True)
-        install_npm(["@mermaid-js/mermaid-cli", "markmap-cli", "@marp-team/marp-cli"])
-        install_skills(auto=True)
-    else:
-        install_cli(auto=False)
-        ensure_pandoc(auto=False)
-        install_latex(auto=False)
-        install_skills(auto=False)
-        print("\nbasics done. Run with --all to install CLIs, LaTeX, npm tools and skills without prompts.")
+    install_light_tools(auto=all_)
+    install_cli(auto=all_)
+    ensure_pandoc(auto=all_)
+    install_skills(auto=all_)
+    if not all_:
+        print("\nbasics done. Run with --all to install the light tools, CLIs and skills without prompts.")
 
 
 def _flag_value(args: list[str], name: str) -> str:
@@ -500,15 +415,9 @@ def main() -> int:
     if "--workspace" in args:
         target = _flag_value(args, "--workspace")
         if not target:
-            print("usage: setup.py --workspace <dir> [--all] [--mermaid] [--latex] [--skills-from <dir>]")
+            print("usage: setup.py --workspace <dir> [--all] [--skills-from <dir>]")
             return 1
-        workspace_setup(
-            Path(target).expanduser(),
-            all_,
-            "--mermaid" in args,
-            "--latex" in args,
-            _flag_value(args, "--skills-from"),
-        )
+        workspace_setup(Path(target).expanduser(), all_, _flag_value(args, "--skills-from"))
     else:
         global_setup(all_)
     return 0

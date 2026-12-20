@@ -1,13 +1,13 @@
 [project]
 name = "sfx-mcp"
-version = "0.2.2"
+version = "0.2.3"
 description = "Standalone, engine-agnostic MCP server to synthesize sound effects by data."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
 authors = [{ name = "jahirtrap" }]
 keywords = ["mcp", "sfx", "audio", "fastmcp", "synthesis"]
-dependencies = ["fastmcp>=3.4", "numpy>=2.0", "pillow>=11.0", "soundfile>=0.12"]
+dependencies = ["fastmcp>=4.2", "numpy>=2.0", "pillow>=13.0", "soundfile>=0.12"]
 
 [project.scripts]
 sfx-mcp = "sfx_mcp.server:main"

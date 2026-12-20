@@ -44,7 +44,7 @@ _ALIASES = {
     "slide": "slides",
     "presentation": "slides",
     "presentations": "slides",
-    "marp": "slides",
+    "touying": "slides",
     "deck": "slides",
     "powerpoint": "slides",
     "pptx": "slides",
@@ -89,8 +89,18 @@ _TOOLKIT: dict[str, list[dict[str, str]]] = {
             "navigable outline, page numbering; already installed with this server",
             "install": "bundled (studykit dependency); nothing to install",
             "configure": "ask the user what the institution expects before building: Word on its template "
-            "(docx), pandoc (.docx from Markdown + automatic citations), LaTeX (strict APA), or ReportLab "
-            "(designed PDF). Neither docx nor ReportLab reads BibTeX/CSL",
+            "(docx), pandoc (.docx from Markdown + automatic citations), Typst (strict APA 7 PDF), or "
+            "ReportLab (designed PDF). Neither docx nor ReportLab reads BibTeX/CSL",
+        },
+        {
+            "name": "Typst + versatile-apa",
+            "what": "strict APA 7 papers (student or professional) as PDF, with the reference list read "
+            "from the area's references.bib; one 30 MB binary, no TeX install",
+            "install": "setup.py installs typst into ~/.local/bin  |  winget install Typst.Typst  |  "
+            "brew install typst  |  https://github.com/typst/typst/releases",
+            "configure": "copy templates/paper-apa7.typ into the work folder, set the area in its "
+            "bibliography path, then from the workspace root: typst compile --root . <work>/paper.typ "
+            "<area>/out/paper.pdf (packages download on the first compile)",
         },
         {
             "name": "Anthropic document skills (docx, pptx, xlsx, pdf)",
@@ -112,23 +122,15 @@ _TOOLKIT: dict[str, list[dict[str, str]]] = {
             "what": "the technical deck: 16:9, vector charts, reveal builds, progress bar, matching the "
             "report palette; already installed with this server",
             "install": "bundled (studykit dependency); nothing to install",
-            "configure": "ask the user first: a visual deck (Marp) or a precisely typeset one (ReportLab)",
+            "configure": "ask the user first: a visual deck (Touying) or a precisely typeset one (ReportLab)",
         },
         {
-            "name": "Marp (marp-cli)",
-            "what": "styled slide decks from Markdown (headless Chromium); export PDF (recommended) or PPTX",
-            "install": "npm i -g @marp-team/marp-cli  (workspace: setup.py installs it locally by default)",
-            "configure": "marp-cli bundles no browser: export CHROME_PATH first (setup.py records it "
-            "in the workspace .env) or PDF export hangs. Then recommend PDF; marp deck.md --pdf -o "
-            "deck.pdf | --pptx gives image slides | add --pptx-editable for editable text "
-            "(needs LibreOffice, experimental)",
-        },
-        {
-            "name": "LibreOffice (soffice)",
-            "what": "only for Marp editable PPTX (--pptx-editable); converts the rendered deck to editable shapes",
-            "install": "winget install TheDocumentFoundation.LibreOffice  |  brew install libreoffice  |  "
-            "apt install libreoffice  (setup.py --all installs it)",
-            "configure": "if soffice is not on PATH after install, set SOFFICE_PATH to the soffice binary",
+            "name": "Touying (Typst package)",
+            "what": "styled slide decks in Typst markup: themes, step-by-step reveals, speaker notes; PDF "
+            "from the same typst binary, no browser",
+            "install": "the typst binary (see typst); the package downloads on the first compile",
+            "configure": "#import \"@preview/touying:0.8.1\": * and a theme, = section, == slide, #pause "
+            "for reveals; typst compile --root . <deck>.typ <area>/out/deck.pdf",
         },
     ],
     "research": [
@@ -174,8 +176,27 @@ _TOOLKIT: dict[str, list[dict[str, str]]] = {
         },
     ],
     "diagrams": [
-        {"name": "mermaid-cli (mmdc)", "what": "flowcharts from text", "install": "npm i -g @mermaid-js/mermaid-cli"},
-        {"name": "markmap-cli", "what": "mind maps from Markdown", "install": "npm i -g markmap-cli"},
+        {
+            "name": "mermaid-rs-renderer (mmdr)",
+            "what": "Mermaid diagrams (flowchart, sequence, class, state, ER, gantt, timeline, mindmap and "
+            "the rest, 23 types) straight to SVG or PNG, no browser",
+            "install": "setup.py installs mmdr into ~/.local/bin  |  brew install 1jehuang/mmdr/mmdr  |  "
+            "https://github.com/1jehuang/mermaid-rs-renderer/releases",
+            "configure": "mmdr -i diagram.mmd -o diagram.png -e png -t neutral (the neutral theme keeps it "
+            "sober); for a mind or concept map use the concept_map tool, whose palette follows the rules",
+        },
+        {
+            "name": "resvg",
+            "what": "SVG to PNG at any width (graphviz, d2 or mmdr SVGs into a document)",
+            "install": "setup.py installs it into ~/.local/bin  |  https://github.com/linebender/resvg/releases",
+            "configure": "resvg --width 1600 diagram.svg diagram.png",
+        },
+        {
+            "name": "oxipng",
+            "what": "shrink a PNG without losing quality before it goes into a document or deck",
+            "install": "setup.py installs it into ~/.local/bin  |  https://github.com/oxipng/oxipng/releases",
+            "configure": "oxipng -o 4 --strip safe figure.png",
+        },
         {
             "name": "graphviz (dot)",
             "what": "graphs",
@@ -183,12 +204,15 @@ _TOOLKIT: dict[str, list[dict[str, str]]] = {
         },
         {"name": "d2", "what": "styled diagrams", "install": "see https://d2lang.com (installer or package manager)"},
     ],
-    "latex": [
+    "typst": [
         {
-            "name": "TinyTeX",
-            "what": "LaTeX (pdflatex/xelatex/latexmk, class apa7) for strict APA PDFs",
-            "install": "setup.py --latex (no root) ; or https://yihui.org/tinytex/ then "
-            "tlmgr install apa7 biblatex-apa",
+            "name": "Typst",
+            "what": "the typesetter behind strict APA papers (versatile-apa) and visual decks (Touying); reads "
+            ".bib directly, cites with @key, compiles in a second, one binary for every system",
+            "install": "setup.py installs typst into ~/.local/bin  |  winget install Typst.Typst  |  "
+            "brew install typst  |  https://github.com/typst/typst/releases",
+            "configure": "compile from the workspace root with --root . so the area's references.bib and "
+            "figures are reachable as /areas/<area>/...; typst watch rebuilds on every save",
         },
     ],
     "images": [

@@ -1,13 +1,13 @@
 [project]
 name = "modkit-mcp"
-version = "0.2.3"
+version = "0.2.4"
 description = "Personal MCP server for multiloader mod workspaces: list, inspect, sync-check, validate."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
 authors = [{ name = "jahirtrap" }]
 keywords = ["mcp", "minecraft", "modding", "multiloader", "fastmcp"]
-dependencies = ["fastmcp>=3.4"]
+dependencies = ["fastmcp>=4.2"]
 
 [project.scripts]
 modkit-mcp = "modkit_mcp.server:main"
