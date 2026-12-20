@@ -15,8 +15,10 @@ suffix**, so a locale carrying more CLDR forms than the base (Spanish `_many` ag
 `_one`/`_other`) is not reported as a difference — while a key pluralized on one side only,
 which silently breaks the `count` lookup, is.
 
-Built on [`fastmcp`](https://gofastmcp.com) over the dependency-free
-[`i18nkit`](src/i18nkit) library.
+Written in Rust on [`rmcp`](https://docs.rs/rmcp), the official Rust SDK for MCP: one static binary
+of about 4 MB that is ready in a hundredth of a second and holds 5-8 MB while it runs. It answers
+exactly what the earlier Python version answered: before the switch both were called over MCP with
+the same 833 requests (synthetic edge cases and real locale folders) and returned the same JSON.
 
 ## Tools
 
@@ -57,4 +59,12 @@ Every tool returns structured JSON (it reports; it never rewrites translations).
 /plugin install i18n --marketplace jahirxtrap/custom-mcps
 ```
 
-The plugin runs the copy Claude Code installed, with `uv run` (it needs [uv](https://docs.astral.sh/uv/)), and stays on that version until you update the plugin. To register it on its own for any MCP client instead, see the [root README](../../README.md#use-it-from-claude-code).
+The plugin needs [uv](https://docs.astral.sh/uv/), which runs `launch.py`: on the first start of each
+version it downloads the binary for your system (Windows, macOS or Linux, x86_64 or ARM64) from this
+repository's GitHub release `i18n-<version>`, checks it against the release's `SHA256SUMS`, keeps it
+in the plugin's `bin/` folder and starts it; later starts run the kept binary. It stays on that
+version until you update the plugin.
+
+Build it from a checkout with `cargo build --release -p i18n-mcp` (the binary lands in
+`target/release`); `scripts/register.py` registers that binary for any MCP client, see the
+[root README](../../README.md#use-it-from-claude-code).

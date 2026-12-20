@@ -3,8 +3,11 @@ from __future__ import annotations
 import io
 import json
 import subprocess
+import sys
 import urllib.error
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Thread
 
 import pytest
 from reportlab.pdfgen import canvas
@@ -22,15 +25,18 @@ from studykit import (
     in_text_citation,
     links,
     normalize_extracted,
+    pdf,
     reference_add,
     render_concept_map,
     render_document,
     study_guide,
+    to_pdf,
     toolkit,
     workspace_init,
     workspace_status,
     writing_check,
 )
+from studykit.cite import bib_issues, bib_keys, bib_month, unique_key
 from studykit.grammar import HOME_VAR, URL_VAR, backend, hits
 from studykit.markdown import plain_text
 
@@ -120,6 +126,35 @@ def test_bibtex_entry_and_key():
     entry = bibtex_entry(fields)
     assert entry.startswith("@article{garcia2021,")
     assert "author = {García, Ana}" in entry
+
+
+def test_bibtex_entry_writes_only_years_and_months_a_strict_reader_accepts():
+    dated = bibtex_entry({"type": "web", "authors": ["Doe, Jane"], "year": 2024, "month": "March", "title": "T"})
+    assert "  year = {2024},\n  month = {mar}" in dated
+    undated = bibtex_entry({"type": "web", "authors": ["Doe, Jane"], "year": "n.d.", "month": "3", "title": "T"})
+    assert "year" not in undated and "month" not in undated
+    assert bib_month("12") == "dec" and bib_month("Sept.") == "sep" and bib_month("13") == bib_month("ma") == ""
+
+
+def test_unique_key_follows_the_year_suffixes_then_numbers():
+    assert unique_key("doe2024", set()) == "doe2024"
+    assert unique_key("doe2024", {"doe2024", "doe2024a"}) == "doe2024b"
+    letters = {"doe2024"} | {f"doe2024{letter}" for letter in "abcdefghijklmnopqrstuvwxyz"}
+    assert unique_key("doe2024", letters) == "doe20242"
+
+
+def test_bib_issues_names_what_a_strict_reader_refuses():
+    text = (
+        "@book{doe2024,\n  year = {2024},\n  month = {March}\n}\n\n"
+        "@misc{doe2024,\n  year = {n.d.}\n}\n\n"
+        "@article{roe2020,\n  year = 2020,\n  month = \"Thirteen\"\n}\n"
+    )
+    assert bib_keys(text) == ["doe2024", "doe2024", "roe2020"]
+    assert bib_issues(text) == [
+        "doe2024: the key is used by more than one entry",
+        "doe2024: year 'n.d.' is not a four-digit year",
+        "roe2020: month 'Thirteen' is not a month number or name",
+    ]
 
 
 def test_concept_map_renders_image():
@@ -261,13 +296,48 @@ def test_workspace_lifecycle(tmp_path):
         {"type": "book", "authors": ["Bloch, Marc"], "year": 1949, "title": "The Historian's Craft"},
     )
     assert result["key"] == "bloch1949"
-    bib = (tmp_path / "areas" / "world-history" / "references.bib").read_text(encoding="utf-8")
-    assert "bloch1949" in bib
+    again = reference_add(
+        str(tmp_path), "World History", {"type": "book", "authors": ["Bloch, Marc"], "year": 1949, "title": "Other"}
+    )
+    assert again["key"] == "bloch1949a"
+    bib_path = tmp_path / "areas" / "world-history" / "references.bib"
+    assert bib_keys(bib_path.read_text(encoding="utf-8")) == ["bloch1949", "bloch1949a"]
 
     status = workspace_status(str(tmp_path))
     assert status["area_count"] == 2
     history = next(a for a in status["areas"] if a["area"] == "world-history")
-    assert history["references"] == 1
+    assert history["references"] == 2 and history["bib_issues"] == []
+
+    with bib_path.open("a", encoding="utf-8") as bib:
+        bib.write("\n@misc{bloch1949,\n  year = {n.d.}\n}\n")
+    history = next(a for a in workspace_status(str(tmp_path))["areas"] if a["area"] == "world-history")
+    assert history["bib_issues"] == [
+        "bloch1949: the key is used by more than one entry",
+        "bloch1949: year 'n.d.' is not a four-digit year",
+    ]
+
+
+def test_workspace_template_shares_one_environment_and_an_out_dir_helper(tmp_path):
+    workspace_init(str(tmp_path), ["History"])
+    assert {"python-docx", "python-pptx", "pillow"} <= set(
+        (tmp_path / "requirements.txt").read_text(encoding="utf-8").split()
+    )
+    assert (tmp_path / "areas" / "history" / "library" / "images").is_dir()
+    work = tmp_path / "areas" / "history" / "documents" / "essay"
+    work.mkdir(parents=True)
+    script = work / "build.py"
+    script.write_text(
+        "import sys\nfrom pathlib import Path\n"
+        "sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'tools'))\n"
+        "from paths import out_dir\nprint(out_dir(__file__))\n",
+        encoding="utf-8",
+    )
+    done = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, check=True)
+    assert Path(done.stdout.strip()) == (tmp_path / "areas" / "history" / "out").resolve()
+    stray = tmp_path / "stray.py"
+    stray.write_text(script.read_text(encoding="utf-8").replace("parents[4]", "parents[0]"), encoding="utf-8")
+    failed = subprocess.run([sys.executable, str(stray)], capture_output=True, text=True)
+    assert failed.returncode != 0 and "is not inside areas/<area>/" in failed.stderr
 
 
 def test_reference_add_copies_and_converts_source(tmp_path):
@@ -673,3 +743,69 @@ def test_check_links_serializes_a_host_and_sets_429s_apart(monkeypatch):
     ]
     assert archived == ["https://slow.example/a", "https://slow.example/b"]
     assert report["checked"] == 5 and report["ok"] == 0
+
+
+def test_to_pdf_says_how_to_get_a_converter_when_there_is_none(tmp_path, monkeypatch):
+    monkeypatch.delenv(pdf.URL_VAR, raising=False)
+    monkeypatch.setattr(pdf.shutil, "which", lambda name: None)
+    source = tmp_path / "essay.docx"
+    source.write_bytes(b"docx")
+    report = to_pdf(str(source))
+    assert report["available"] is False and "gotenberg_url" in report["reason"]
+    assert "error" in to_pdf(str(tmp_path / "missing.docx"))
+
+
+@pytest.mark.parametrize("skip", [True, False])
+def test_to_pdf_posts_the_file_to_gotenberg_and_counts_the_pages(tmp_path, monkeypatch, skip):
+    answer = _pdf(tmp_path / "answer.pdf", [["one"], ["two"]]).read_bytes()
+    received: dict[str, bytes] = {}
+
+    class Gotenberg(BaseHTTPRequestHandler):
+        def do_POST(self):
+            received["path"] = self.path.encode()
+            received["body"] = self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(200)
+            self.send_header("Content-Type", "application/pdf")
+            self.end_headers()
+            self.wfile.write(answer)
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Gotenberg)
+    Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        monkeypatch.setenv(pdf.URL_VAR, f"http://127.0.0.1:{server.server_port}/")
+        source = tmp_path / "essay.docx"
+        source.write_bytes(b"docx bytes")
+        report = to_pdf(str(source), out_dir=str(tmp_path / "out"), skip_empty_pages=skip)
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert report == {
+        "path": str(tmp_path / "out" / "essay.pdf"), "converter": "gotenberg", "pages": 2, "skip_empty_pages": skip,
+    }
+    assert received["path"] == b"/forms/libreoffice/convert"
+    assert f'name="skipEmptyPages"\r\n\r\n{str(skip).lower()}\r\n'.encode() in received["body"]
+    assert b'filename="essay.docx"' in received["body"] and b"docx bytes" in received["body"]
+
+
+def test_to_pdf_asks_libreoffice_to_keep_or_skip_empty_pages(tmp_path, monkeypatch):
+    commands: list[list[str]] = []
+
+    def soffice(command, **options):
+        commands.append(command)
+        folder = Path(command[command.index("--outdir") + 1])
+        _pdf(folder / "deck.pdf", [["one"]])
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.delenv(pdf.URL_VAR, raising=False)
+    monkeypatch.setattr(pdf.shutil, "which", lambda name: name if name == "soffice" else None)
+    monkeypatch.setattr(pdf.subprocess, "run", soffice)
+    source = tmp_path / "deck.pptx"
+    source.write_bytes(b"pptx")
+    report = to_pdf(str(source), skip_empty_pages=False)
+    assert report["converter"] == "libreoffice" and report["pages"] == 1
+    assert (tmp_path / "deck.pdf").is_file()
+    assert commands[0][:4] == ["soffice", "--headless", "--convert-to", pdf._EXPORT.format("false")]
+    assert '"IsSkipEmptyPages":{"type":"boolean","value":"false"}' in commands[0][3]

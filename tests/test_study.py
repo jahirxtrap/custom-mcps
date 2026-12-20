@@ -25,6 +25,7 @@ def test_study_registers_tools():
         "render_document",
         "study_guide",
         "template_inspect",
+        "to_pdf",
         "toolkit",
         "workspace_init",
         "workspace_status",

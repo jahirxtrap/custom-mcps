@@ -87,3 +87,19 @@ def test_binary_comes_out_of_zip_and_tar_archives(tmp_path):
     assert SETUP.binary_from(tmp_path / "tool.zip", "tool.exe") == b"windows binary"
     assert SETUP.binary_from(tmp_path / "tool.tar.xz", "tool") == b"unix binary"
     assert SETUP.binary_from(tmp_path / "tool.zip", "other") is None
+
+
+def test_workspace_files_keep_what_they_already_hold(tmp_path):
+    (tmp_path / ".gitignore").write_text("notes/\n.env\n", encoding="utf-8")
+    SETUP.update_gitignore(tmp_path)
+    assert (tmp_path / ".gitignore").read_text(encoding="utf-8") == "notes/\n.env\n.venv/\n"
+    SETUP.update_gitignore(tmp_path)
+    assert "*.png" not in (tmp_path / ".gitignore").read_text(encoding="utf-8")
+
+    server = tmp_path / "external" / "video-audio-mcp" / "server.py"
+    server.parent.mkdir(parents=True)
+    server.write_text("", encoding="utf-8")
+    (tmp_path / ".mcp.json").write_text(json.dumps({"mcpServers": {"mine": {"command": "x"}}}), encoding="utf-8")
+    SETUP.write_mcp_json(tmp_path)
+    servers = json.loads((tmp_path / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]
+    assert list(servers) == ["mine", "video-audio"]

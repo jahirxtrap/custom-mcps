@@ -5,8 +5,10 @@ half of mod-dev that complements `minecraft-dev` (which handles the API/decompil
 It scans by the `<modid>-<version>-multi` folder convention and **never hardcodes a mod
 name**, so it works on any such workspace. All tools are **read-only**.
 
-Built on [`fastmcp`](https://gofastmcp.com) over the dependency-free
-[`loaderkit`](src/loaderkit) library.
+Written in Rust on [`rmcp`](https://docs.rs/rmcp), the official Rust SDK for MCP: one static binary
+of about 3 MB, ready in a hundredth of a second. It answers exactly what the earlier Python version
+answered: before the switch both were called over MCP with the same 2944 requests (every tool over
+the 183 version folders of a real workspace) and returned the same JSON.
 
 ## Tools
 
@@ -30,8 +32,9 @@ them. Publishing order is intentionally excluded (it is mod-specific, not generi
 
 ## Embedded conventions
 
-Generic Minecraft knowledge (a Java-per-MC table, JSON byte rules, canonical structure)
-lives in `loaderkit` — never a specific mod. See its README.
+Generic Minecraft knowledge (a Java-per-MC table in `src/props.rs`, JSON byte rules and the
+canonical structure in `src/checks.rs`, the decompile strategy in `src/guide.rs`) — never a
+specific mod.
 
 ## minecraft-dev (its own setup)
 
@@ -47,7 +50,7 @@ mcmodding-mcp is intentionally not installed: it is optional, rarely needed, and
 ## Run / register
 
 ```bash
-uv run modkit-mcp                    # run over stdio
+cargo build --release -p modkit-mcp  # the binary lands in target/release
 uv run python scripts/register.py    # register every server (this one included) at user scope
 ```
 
@@ -57,4 +60,9 @@ uv run python scripts/register.py    # register every server (this one included)
 /plugin install modkit --marketplace jahirxtrap/custom-mcps
 ```
 
-The plugin runs the copy Claude Code installed, with `uv run` (it needs [uv](https://docs.astral.sh/uv/)), and stays on that version until you update the plugin. The minecraft-dev setup above is still its own step. To register it on its own for any MCP client instead, see the [root README](../../README.md#use-it-from-claude-code).
+The plugin needs [uv](https://docs.astral.sh/uv/), which runs `launch.py`: on the first start of each
+version it downloads the binary for your system (Windows, macOS or Linux, x86_64 or ARM64) from this
+repository's GitHub release `modkit-<version>`, checks it against the release's `SHA256SUMS`, keeps
+it in the plugin's `bin/` folder and starts it; later starts run the kept binary. It stays on that
+version until you update the plugin. The minecraft-dev setup above is still its own step. To register
+it on its own for any MCP client instead, see the [root README](../../README.md#use-it-from-claude-code).

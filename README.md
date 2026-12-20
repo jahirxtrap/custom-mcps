@@ -26,7 +26,7 @@ standalone server any MCP client can register.
 | **modkit** | Inspect and validate multiloader mod workspaces (read-only). Domain-specific. |
 | **i18n** | Keep translation locales in sync, complete and consistent (read-only). |
 | **devkit** | Your development conventions plus checks (commits, hardcoded tokens, DRY, comments, hard capacities), and a notice when an edit adds comments. |
-| **study** | Academic study work by data: anti-AI writing checks, grammar check through LanguageTool, editable Word and PowerPoint on the institution's template, APA citations, concept maps, typeset PDFs and decks, free-image sourcing, multi-area workspaces. |
+| **study** | Academic study work by data: anti-AI writing checks, grammar check through LanguageTool, editable Word and PowerPoint on the institution's template and their PDFs, APA citations, concept maps, typeset PDFs and decks, free-image sourcing, multi-area workspaces. |
 | **buildkit** | Design low-poly 3D structures by data: principles, references, spec, iso/silhouette preview, Godot def. |
 | **uikit** | Interface design measured against WCAG: tokens, the color pairs the code really uses, contrast, a mockup checked against the app's own design and packed into one file. |
 
@@ -105,7 +105,8 @@ tools are read-only.
   step), vanilla source, and migration references (primers, misode, mcasset). It points; it never
   decompiles itself.
 
-See [`servers/modkit`](servers/modkit) and [`servers/modkit/src/loaderkit`](servers/modkit/src/loaderkit).
+It is written in Rust, like i18n, devkit and uikit: a static binary the plugin downloads for your system
+from this repository's GitHub releases on its first start. See [`servers/modkit`](servers/modkit).
 
 ## i18n
 
@@ -122,7 +123,9 @@ nested objects to dot-paths so both compare the same way. Read-only.
   (dead), with configurable `t()`/`tr()` patterns.
 - **i18n_guide** carries the conventions (no hardcoded strings, locales in sync, key naming).
 
-See [`servers/i18n`](servers/i18n) and [`servers/i18n/src/i18nkit`](servers/i18n/src/i18nkit).
+It was the first server written in Rust: a static binary of about 4 MB, ready in a hundredth of a
+second, that the plugin downloads for your system from this repository's GitHub releases on its first
+start. See [`servers/i18n`](servers/i18n).
 
 ## devkit
 
@@ -164,7 +167,7 @@ tools look at the real code and history. Read-only.
 
 The conventions were extracted from your real projects (backstube-web, cconnect, vorenth, mods).
 
-See [`servers/devkit`](servers/devkit) and [`servers/devkit/src/convkit`](servers/devkit/src/convkit).
+It is written in Rust, its hooks included, like i18n, modkit and uikit. See [`servers/devkit`](servers/devkit).
 
 ## study
 
@@ -194,7 +197,9 @@ tells you exactly what to install.
   editable PowerPoint on a template's layouts and master. **report** and **slides**: ReportLab PDFs
   (navigable outline, fine tables, vector charts, two columns; a 16:9 deck with reveal builds). No
   TeX, no browser, no Office — it all ships with the server. **template_inspect** reads a
-  template first and says what to replace and which layouts exist. **final_check** runs the three
+  template first and says what to replace and which layouts exist. **to_pdf** turns the Word or
+  PowerPoint deliverable into its PDF through a Gotenberg server or a local LibreOffice, dropping
+  the blank pages a section inserts unless asked to keep them. **final_check** runs the three
   text checks in one call over the finished text.
 - **image_search** briefs where to source a real image from free, openly licensed providers
   (Wikimedia Commons, Openverse, Google reusable, Flickr) with a licensing checklist, and generates
@@ -210,13 +215,15 @@ tells you exactly what to install.
   **multi-area** study workspace — shared conventions, templates, tools and memory, one folder per
   subject with its own knowledge base, reference library, one folder per work and an `out/` for
   the final files. `workspace_status` reports what is really there: works, scripts, deliverables,
-  templates, shared tools and work files by status. A PDF added as a source is converted in
+  templates, shared tools, work files by status and the `.bib` entries a strict BibLaTeX reader
+  refuses (a repeated key, a year that is not four digits). A PDF added as a source is converted in
   reading order and cleaned of repeated headers, page numbers, broken lines and ligatures before
   it reaches the library.
 
 It carries **no subject knowledge** — you pick the field. The plugin also brings the **OpenAlex**
 and **Semantic Scholar** research servers, pinned to a version, and its options
-(`claude plugin configure study@custom-mcps`) hold the optional keys and where LanguageTool is;
+(`claude plugin configure study@custom-mcps`) hold the optional keys and where LanguageTool and
+Gotenberg are;
 `servers/study/setup.py` installs the rest of the toolkit. The server never stores secrets.
 
 See [`servers/study`](servers/study) and [`servers/study/src/studykit`](servers/study/src/studykit).
@@ -291,22 +298,24 @@ attribute.
   the same split `commit_context` makes. The other six are a read, not a measurement.
 - **contrast** is the one-off: two colors in, the ratio and the AA/AAA verdicts out.
 
-See [`servers/uikit`](servers/uikit) and [`servers/uikit/src/tokenkit`](servers/uikit/src/tokenkit).
+It is written in Rust, like i18n, modkit and devkit. See [`servers/uikit`](servers/uikit).
 
 ## Structure
 
 ```
 custom-mcps/
 ├── .claude-plugin/  # marketplace.json (every server as a Claude Code plugin)
+├── .github/         # rust.yml: builds the Rust servers for six targets and publishes their releases
+├── Cargo.toml       # Cargo workspace of the Rust servers
 ├── servers/         # each one a server, its library in src/, and a plugin
 │   ├── pixelart/    # draw / inspect / verify pixel art — pixellib: grid, ramps, shading, outline, preview
 │   ├── sfx/         # synthesize sound effects — audiolib: oscillators, noise, envelopes, I/O
-│   ├── modkit/      # inspect / validate multiloader mod workspaces — loaderkit: scan, gradle.properties, loader compare
-│   ├── i18n/        # keep translation locales in sync — i18nkit: parse locales, diff, completeness, placeholders
-│   ├── devkit/      # development conventions + checks — convkit: guides, commit style, hardcoded/duplication/comment/capacity checks
+│   ├── modkit/      # inspect / validate multiloader mod workspaces — Rust (rmcp): scan, gradle.properties, loader compare
+│   ├── i18n/        # keep translation locales in sync — Rust (rmcp): parse locales, diff, completeness, placeholders
+│   ├── devkit/      # development conventions + checks — Rust (rmcp): guides, commit style, hardcoded/duplication/comment/capacity checks
 │   ├── study/       # academic study work by data — studykit: writing checks, citations, concept maps, PDFs, workspace
 │   ├── buildkit/    # design low-poly 3D structures — formkit: spec->primitives, iso/silhouette renderer, principles
-│   └── uikit/       # interface design against WCAG — tokenkit: theme readers, pair detection, WCAG contrast, mockup check and bundle
+│   └── uikit/       # interface design against WCAG — Rust (rmcp): theme readers, pair detection, WCAG contrast, mockup check and bundle
 ├── scripts/         # register.py (every server at user scope), pin.py (each plugin's constraints.txt)
 └── tests/           # workspace test suite (pytest)
 ```
@@ -315,7 +324,7 @@ custom-mcps/
 
 ```bash
 uv sync             # create the venv and install every workspace member
-uv run pytest       # run the test suite
+uv run pytest       # run the test suite (it builds the Rust servers with cargo and drives them over MCP)
 ```
 
 ### Per-server setup (optional)
@@ -374,8 +383,10 @@ claude plugin install devkit@custom-mcps
 
 The plugin carries its server and runs the copy Claude Code installed, with `uv run` (it needs
 [uv](https://docs.astral.sh/uv/)), so it stays on the version you installed until you update the
-plugin. The first start installs the third-party packages its `constraints.txt` pins (6 to 13 s);
-later ones, a new version of the plugin included, take about 2 s. Its tools show up as `mcp__plugin_devkit_devkit__*`. Use one route per server, the plugin or
+plugin. A Python server's first start installs the third-party packages its `constraints.txt` pins
+(6 to 13 s) and later ones, a new version of the plugin included, take about 2 s; a Rust server (i18n,
+modkit, devkit, uikit) downloads its binary for your system from the GitHub release on the first start of
+each version and is ready in a fraction of a second after that. Its tools show up as `mcp__plugin_devkit_devkit__*`. Use one route per server, the plugin or
 `claude mcp add`, not both. The per-server setup scripts above are still their own step.
 
 ## Add a server

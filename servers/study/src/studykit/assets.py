@@ -168,6 +168,12 @@ Know the limit before promising: neither the docx engine nor ReportLab reads Bib
 write the reference strings you pass them; build those with the cite tool (or pandoc) first. A
 table of contents in docx is a Word field: the file asks to update it when it opens.
 
+When the institution wants the Word file and its PDF, to_pdf converts the .docx (or a .pptx) next
+to it, through Gotenberg or LibreOffice. Keep skip_empty_pages on: a section set to start on an odd
+page makes the converter insert a blank page, which a submitted PDF should not carry; turn it off
+only for a document meant to be printed double-sided. A Typst paper needs no conversion: Typst
+writes the PDF itself.
+
 The render_document spec, format='docx':
 { "format": "docx", "template": "templates/<format>.docx",
   "replace": {"STUDENT NAME": "...", "COURSE": "..."}, "remove": ["Sample paragraph to drop"],
@@ -376,13 +382,26 @@ can carry more than one at a time.
    its scripts and intermediates inside, and the final file in `areas/<area>/out/`. Anything two
    works need (a cover, table styles, image cropping) moves to `tools/` at the root as a module
    with a one-line docstring. Read `workspace_status` before writing a helper: it lists what
-   `tools/` already has.
+   `tools/` already has. A script finds its final folder with `out_dir(__file__)` from
+   `tools/paths.py`, after `sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "tools"))`.
+   A PDF of a Word or PowerPoint deliverable comes from the `to_pdf` tool, next to its source in
+   `out/`.
 10. Institutional formats. A `.docx` or `.pptx` the institution hands out goes to `templates/`
     under a name that says whose it is, the moment it arrives. Run `template_inspect` on it once,
     note in `memory/profile.md` which texts of its cover, headers and layouts get replaced by
     what, and from then on every work on that format is `render_document` with that `template`
     and `replace`. A format that only exists as a photo is rebuilt once into a template file and
     kept the same way.
+11. One Python environment. A single `.venv` at the root runs every script of the workspace, and
+    its packages are listed in `requirements.txt`. Build or rebuild it with
+    `uv venv .venv && uv pip install -r requirements.txt`, and run scripts with `.venv`'s Python.
+    A script that needs a new library adds it to `requirements.txt` first and reinstalls; never a
+    second environment for one work.
+12. Shared images. A photo or figure that more than one work uses lives once in
+    `areas/<area>/library/images/` and every work points to that path; never copy it into a
+    work's folder. A copy per work is how the same picture ends up stored many times.
+13. Previews outside the workspace. Page images rendered to review a deliverable go to the system
+    temp folder and are deleted after the check; only deliverables and their sources stay here.
 
 ## Layout
 
@@ -390,10 +409,12 @@ can carry more than one at a time.
 - `styles/` - how to fetch `apa.csl` for pandoc.
 - `templates/` - the institution's `.docx` and `.pptx` formats, plus `paper-apa7.typ` and
   `concept-map-example.json`.
-- `tools/` - modules shared by several works (see `tools/README.md`); `workspace_status` lists them.
+- `tools/` - modules shared by several works (see `tools/README.md`), starting with `paths.py`
+  (`out_dir`); `workspace_status` lists them.
+- `requirements.txt` - the packages of the one `.venv` at the root (rule 11).
 - `memory/` - `profile.md` (the student, preferences, template replacements), `log.md` (standing
   instructions and open items) and `works/` (one file per delivered work, with frontmatter).
-- `areas/<area>/` - `knowledge.md`, `references.bib`, `library/` (INDEX.md, sources/, md/),
+- `areas/<area>/` - `knowledge.md`, `references.bib`, `library/` (INDEX.md, sources/, md/, images/),
   `documents/<work>/`, `slides/<work>/` and `out/` (the final files).
 - `.claude/skills/` - project-scoped skills, loaded when this folder is open in Claude Code.
 
@@ -402,8 +423,9 @@ can carry more than one at a time.
 The `study` MCP server (the `study@custom-mcps` plugin, which also brings the `openalex` and
 `semantic-scholar` research servers, or a registration of your own) provides writing_check,
 burstiness, grammar_check, final_check, study_guide, concept_map, cite, image_search,
-render_document (report and slides as PDF, docx and pptx on a template), template_inspect, toolkit,
-and the workspace tools (workspace_init, area_add, reference_add, workspace_status). Call `toolkit`
+render_document (report and slides as PDF, docx and pptx on a template), template_inspect, to_pdf,
+toolkit, and the workspace tools (workspace_init, area_add, reference_add, workspace_status, which
+also flags a `references.bib` entry Typst would refuse). Call `toolkit`
 to see what else to install for documents, slides, research, diagrams, Typst, and grammar
 (LanguageTool).
 """
@@ -414,6 +436,28 @@ Modules shared by more than one work: a cover, table styles, image cropping, any
 work needed again. One module per concern, with a one-line docstring at the top saying what it
 does: `workspace_status` lists the modules from that line, so there is no index to maintain. A
 script that serves one work only stays in that work's folder under its area.
+
+`paths.py` comes with the workspace: `out_dir(__file__)` answers the `out/` folder of the area a
+script lives in, so no script hardcodes where its deliverable goes.
+"""
+
+TOOLS_PATHS = '''"""Where a work's script writes: the out/ folder of the area it lives in, created on first use."""
+from pathlib import Path
+
+
+def out_dir(script: str) -> Path:
+    path = Path(script).resolve()
+    area = next((parent for parent in path.parents if parent.parent.name == "areas"), None)
+    if area is None:
+        raise ValueError(f"{path} is not inside areas/<area>/")
+    folder = area / "out"
+    folder.mkdir(exist_ok=True)
+    return folder
+'''
+
+REQUIREMENTS = """python-docx
+python-pptx
+pillow
 """
 
 WORKS_README = """# Works

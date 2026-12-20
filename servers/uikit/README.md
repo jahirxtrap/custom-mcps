@@ -6,8 +6,14 @@ against the design the app's code really uses, and packs a mockup into one self-
 Framework agnostic. It only reads, except `bundle_mockup`, which writes the bundled copy and
 nothing else.
 
-Built on [`fastmcp`](https://gofastmcp.com) over the dependency-free
-[`tokenkit`](src/tokenkit) library.
+Written in Rust on [`rmcp`](https://docs.rs/rmcp), the official Rust SDK for MCP: one static binary
+that reads HTML the way Python's `html.parser` does, resolves references the way `urllib` and
+`os.path` do, and downloads over a connection that refuses any non-public address. It answers exactly
+what the earlier Python version answered: before the switch both were called over MCP with the same
+242 requests (synthetic edge cases, every mockup in a real working folder, real themes and apps, and
+live Google Fonts downloads) and returned the same JSON and byte-identical bundles. The one exception
+is a color written as `rgb(nan, ...)`, which Python printed as a bare `NaN` that is not valid JSON and
+this version prints as `null`.
 
 ## Tools
 
@@ -155,4 +161,18 @@ unless `include_decorative` is set, because a brand mark owes no contrast ratio.
 
 Every tool returns structured JSON. Only `bundle_mockup` writes, and only its bundled copy.
 
-See [`src/tokenkit`](src/tokenkit) for the underlying library.
+## Install as a Claude Code plugin
+
+```
+/plugin install uikit --marketplace jahirxtrap/custom-mcps
+```
+
+The plugin needs [uv](https://docs.astral.sh/uv/), which runs `launch.py`: on the first start of each
+version it downloads the binary for your system (Windows, macOS or Linux, x86_64 or ARM64) from this
+repository's GitHub release `uikit-<version>`, checks it against the release's `SHA256SUMS`, keeps it
+in the plugin's `bin/` folder and starts it; later starts run the kept binary. It stays on that
+version until you update the plugin.
+
+Build it from a checkout with `cargo build --release -p uikit-mcp` (the binary lands in
+`target/release`); `scripts/register.py` registers that binary for any MCP client, see the
+[root README](../../README.md#use-it-from-claude-code).

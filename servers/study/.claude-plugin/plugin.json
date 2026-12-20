@@ -1,7 +1,7 @@
 {
   "name": "study",
-  "version": "0.6.0",
-  "description": "Academic study work by data: anti-AI writing checks, grammar check through LanguageTool, editable Word and PowerPoint on the institution's template, APA citations, reference links checked with an archived fallback, concept maps, typeset PDFs and decks, free-image sourcing, multi-area workspaces.",
+  "version": "0.7.0",
+  "description": "Academic study work by data: anti-AI writing checks, grammar check through LanguageTool, editable Word and PowerPoint on the institution's template and their PDFs, APA citations, reference links checked with an archived fallback, concept maps, typeset PDFs and decks, free-image sourcing, multi-area workspaces.",
   "author": {
     "name": "jahirtrap",
     "url": "https://github.com/jahirxtrap"
@@ -22,6 +22,12 @@
       "type": "directory",
       "title": "LanguageTool folder",
       "description": "The unzipped LanguageTool folder (it holds languagetool-commandline.jar), used by grammar_check when no server is set; needs Java 17 or later on PATH. Empty: grammar_check answers that it is not available.",
+      "default": ""
+    },
+    "gotenberg_url": {
+      "type": "string",
+      "title": "Gotenberg server",
+      "description": "URL of a Gotenberg server, such as http://localhost:3000, that to_pdf sends Word and PowerPoint files to. Empty: LibreOffice's soffice on PATH is used instead.",
       "default": ""
     },
     "openalex_mailto": {

@@ -15,6 +15,7 @@ from .links import check_links, extract_urls
 from .maps import render_concept_map
 from .normalize import normalize_extracted
 from .office import inspect_template
+from .pdf import to_pdf
 from .render import render_document
 from .review import final_check
 from .text import burstiness, split_sentences, writing_check
@@ -27,6 +28,7 @@ __all__ = [
     "final_check",
     "inspect_template",
     "normalize_extracted",
+    "to_pdf",
     "split_sentences",
     "study_guide",
     "guide_topics",

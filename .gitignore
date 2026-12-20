@@ -25,3 +25,7 @@ dist/
 # Scratch / generated previews
 *.tmp
 scratch/
+
+# Rust
+target/
+servers/*/bin/

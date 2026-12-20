@@ -3,9 +3,9 @@
 An **area-agnostic, language-agnostic** MCP server for academic and study work. It distills the
 reusable half of an academic-work assistant into tools: catch "AI tells" in writing, check spelling
 and grammar through a local LanguageTool, write editable Word and PowerPoint on the institution's own
-template, format citations, render concept maps by data, typeset professional PDFs and decks, source
-images from
-free licensed providers, and scaffold a multi-area study **workspace**. It carries no subject
+template and turn them into PDF, format citations, render concept maps by data, typeset professional
+PDFs and decks, source images from free licensed providers, and scaffold a multi-area study
+**workspace**. It carries no subject
 knowledge; you choose the field. For what it doesn't reimplement (Word, deep research, diagrams),
 the `toolkit` tool tells you exactly what to install.
 
@@ -21,14 +21,15 @@ the `toolkit` tool tells you exactly what to install.
 | `final_check` | `text`, `language` | The three checks in one call over the finished text: a summary line plus the writing, burstiness and grammar reports. |
 | `render_document` | `spec`, `out_dir=""` | Build a document or deck. `format='docx'`: editable Word on the institution's template (its cover, logos, headers, styles and margins stay; cover texts replaced; content appended with its styles) or from scratch. `format='pptx'`: editable PowerPoint on a template's layouts (title, bullets with levels, image, table, notes per slide). `format='report'` and `'slides'`: ReportLab PDFs (outline, vector charts, two columns; 16:9 deck with reveal builds). |
 | `template_inspect` | `path` | What a `.docx` or `.pptx` template offers: sections and margins, the styles it really uses and whether the ones `render_document` needs exist, the texts of cover, headers, footers and text boxes (what to replace or remove; a long text is clipped to 160 characters, and that clipped text works as a prefix in `remove`), or the slide size and every layout with its placeholders. Changes nothing. |
+| `to_pdf` | `path`, `out_dir=""`, `skip_empty_pages=true` | The PDF of a Word, PowerPoint or other office file, next to it or into `out_dir`, through a Gotenberg server (`gotenberg_url`) or else LibreOffice's `soffice` on PATH. `skip_empty_pages` drops the blank pages a section that starts on an odd page inserts; `false` keeps them for double-sided printing. Answers the path, the converter and the page count, or `available=false` with how to get a converter. |
 | `cite` | `fields=""`, `doi=""` | APA 7 reference + in-text + BibTeX from fields, or resolve a DOI to BibTeX (network). |
 | `check_links` | `text=""`, `path=""` | Open every URL in a text or under a path (a `.bib`, a Markdown file, a work folder; DOIs as doi.org links) and report the ones that do not answer: status or error, `file:line`, and the latest Internet Archive copy as the URL to cite instead. Only a 2xx passes; the status is reported, not judged. DOIs are checked at the registry; private hosts and credentialed URLs are never opened (network). |
 | `image_search` | `subject`, `kind=""` | Brief for sourcing a real image from free, openly licensed providers (Wikimedia Commons, Openverse, Google reusable, Flickr): search/API URLs + licensing checklist; AI only when explicitly asked. |
 | `toolkit` | `topic=""` | The ecosystem to install (documents, slides, research, citations, diagrams, typst, images, video, humanize, grammar): commands, API keys, how to configure them. |
-| `workspace_init` | `path`, `areas=""` | Scaffold a multi-area study workspace (conventions, styles, memory, areas) with a generated CLAUDE.md. |
+| `workspace_init` | `path`, `areas=""` | Scaffold a multi-area study workspace (conventions, styles, memory, areas, one `requirements.txt` for every work's scripts, `tools/paths.py`) with a generated CLAUDE.md. |
 | `area_add` | `path`, `name` | Add a study area with its knowledge base and reference library. |
-| `reference_add` | `path`, `area`, `fields`, `file=""` | Register a reference (BibTeX + index row, copy source, convert it to readable Markdown: PDFs read in-process with pypdfium2, every Unicode character kept, plus a cleanup of repeated headers, page numbers, broken lines and ligatures; other formats through pandoc). |
-| `workspace_status` | `path` | What the workspace really holds: per area its references, sources, works by folder, scripts and deliverables by type; at the root the templates, the shared `tools/` modules with their docstring line, and the work files by status. |
+| `reference_add` | `path`, `area`, `fields`, `file=""` | Register a reference (BibTeX + index row, copy source, convert it to readable Markdown: PDFs read in-process with pypdfium2, every Unicode character kept, plus a cleanup of repeated headers, page numbers, broken lines and ligatures; other formats through pandoc). A key the area's `.bib` already holds gets the next year suffix (`doe2024a`); a year that is not four digits is left out and a month is written as BibLaTeX reads it. |
+| `workspace_status` | `path` | What the workspace really holds: per area its references, sources, works by folder, scripts and deliverables by type, and the `.bib` entries a strict BibLaTeX reader (Typst, biber) refuses; at the root the templates, the shared `tools/` modules with their docstring line, and the work files by status. |
 
 ## The workspace
 
@@ -41,12 +42,14 @@ subjects at once):
 ├── conventions/          # writing-rules.md (anti-AI) + citation-apa.md
 ├── styles/apa.csl        # APA style for pandoc (downloaded by setup)
 ├── templates/            # the institution's .docx and .pptx formats, paper-apa7.typ, concept-map-example.json
-├── tools/                # modules shared by several works, listed by workspace_status from their docstring
+├── tools/                # modules shared by several works, listed by workspace_status from their docstring;
+│                         # paths.py gives a script its area's out/ folder (out_dir(__file__))
+├── requirements.txt      # what the works' scripts import, installed once into one .venv
 ├── memory/               # profile.md, log.md (open items) and works/ (one file per delivered work, with frontmatter)
-├── areas/<area>/         # knowledge.md, references.bib, library/{INDEX.md,sources/,md/},
+├── areas/<area>/         # knowledge.md, references.bib, library/{INDEX.md,sources/,md/,images/},
 │                         # documents/<work>/ and slides/<work>/ (scripts + intermediates), out/ (final files)
 ├── external/video-audio-mcp # ffmpeg-based editing MCP, cloned by setup --all
-├── .mcp.json             # only video-audio, when setup --all cloned it
+├── .mcp.json             # the video-audio entry, added to what it holds, when setup --all cloned it
 └── .claude/skills/        # project-scoped skills
 ```
 
@@ -83,23 +86,26 @@ plugin option, set with `claude plugin configure study@custom-mcps` or from `/pl
 |---|---|
 | `languagetool_url` | A LanguageTool server you keep running, for `grammar_check` (sub-second checks). |
 | `languagetool_home` | The unzipped LanguageTool folder, used when no server is set (one JVM start per check; Java 17+ on PATH). |
+| `gotenberg_url` | A Gotenberg server, for `to_pdf`; empty means LibreOffice's `soffice` on PATH. |
 | `openalex_mailto` | Email sent to OpenAlex as `mailto=` (its polite pool). |
 | `openalex_key` | Free OpenAlex account key, raises the rate limits (stored in the secure store). |
 | `semantic_scholar_key` | Optional Semantic Scholar key, raises the rate limits (secure store). |
 
 All of them are optional: without a LanguageTool location `grammar_check` answers that it is not
-available and points to `toolkit('grammar')`; without keys the research servers run on their
+available and points to `toolkit('grammar')`, and without Gotenberg or LibreOffice `to_pdf` answers
+the same and points to `toolkit('documents')`; without keys the research servers run on their
 anonymous limits. `openalex` needs Node 24 or later (its own requirement), `semantic-scholar` needs
 `uv`. The first start of each downloads its package, which can take longer than the 30 s Claude Code
 waits for a server; `setup.py` starts them once so they are cached before the first session. A standalone registration takes the same values as `LANGUAGETOOL_URL`,
-`LANGUAGETOOL_HOME`, `OPENALEX_MAILTO`, `OPENALEX_API_KEY` and `SEMANTIC_SCHOLAR_API_KEY` in the
+`LANGUAGETOOL_HOME`, `GOTENBERG_URL`, `OPENALEX_MAILTO`, `OPENALEX_API_KEY` and `SEMANTIC_SCHOLAR_API_KEY` in the
 environment. The server never stores secrets.
 
 The `toolkit` tool is the catalog of everything else; `servers/study/setup.py` is its executable
 form. `servers/study/setup.py --workspace <dir> [--all] [--skills-from <dir>]` keeps that inside
 one workspace, and registers no server there: the plugin provides them, so the workspace works the
-same however the server is installed. **Basics** write `TOOLKIT.md`, download `styles/apa.csl`,
-create `.claude/skills/`, and install the light tools: the official release binaries of Typst
+same however the server is installed. **Basics** write `TOOLKIT.md`, add `.env` and `.venv/` to
+the workspace's `.gitignore` (the lines already there stay), download `styles/apa.csl`, create
+`.claude/skills/`, and install the light tools: the official release binaries of Typst
 (APA papers with versatile-apa, decks with Touying), `mmdr` (Mermaid diagrams), `resvg` (SVG to
 PNG) and `oxipng` (smaller PNGs) into `~/.local/bin`, picked for the system and architecture, about
 70 MB together, no browser and no Node. **`--all`** also clones the `video-audio` MCP into
@@ -121,6 +127,7 @@ There is no default. Before building a document or a deck, the server's guidance
 | PowerPoint on the institution's template, editable | `render_document` pptx + `template_inspect` |
 | Visual deck without an institutional template | Touying (Typst) |
 | Technical deck: vector charts, reveal builds, exact layout | `render_document` slides (ReportLab) |
+| The PDF of a Word or PowerPoint deliverable | `to_pdf` (Gotenberg or LibreOffice) |
 
 ReportLab, python-docx and python-pptx ship with the server (studykit dependencies installed as
 wheels) and need no system install: no TeX, no browser, no Office. None of them reads BibTeX or
@@ -131,7 +138,8 @@ how to open one and write on it, never whose it is.
 ## Output contract
 
 `concept_map` returns a standard image block plus a `path=<abs> mime=image/png size=NxN` line.
-`render_document` writes a PDF and returns JSON with its path, format and page count. The server
+`render_document` writes a PDF and returns JSON with its path, format and page count; `to_pdf`
+returns JSON with the PDF's path, the converter and the page count. The server
 stays UI-agnostic; rendering the artifact to a user is the host agent's job.
 
 See [`src/studykit`](src/studykit) for the underlying library.

@@ -17,7 +17,7 @@
     {
       "name": "devkit",
       "description": "Development conventions plus the checks that verify them: commits, hardcoded tokens, spacing, format, duplication, comments and the hard capacities a growing value will hit. The core rules reach every session at its start and after each compaction, and an edit that adds comments gets a notice.",
-      "version": "0.5.1",
+      "version": "0.6.0",
       "source": "./servers/devkit",
       "category": "Development",
       "tags": ["mcp", "conventions", "lint", "commits"]
@@ -25,7 +25,7 @@
     {
       "name": "i18n",
       "description": "Keep translation locales in sync, complete and consistent (read-only): key diff, completeness, placeholders, unused keys.",
-      "version": "0.2.3",
+      "version": "0.3.0",
       "source": "./servers/i18n",
       "category": "Development",
       "tags": ["mcp", "i18n", "translations", "locales"]
@@ -33,7 +33,7 @@
     {
       "name": "modkit",
       "description": "Inspect and validate multiloader Minecraft mod workspaces (Fabric, Forge, NeoForge): list, inspect, loader sync, structure and JSON checks.",
-      "version": "0.2.4",
+      "version": "0.3.0",
       "source": "./servers/modkit",
       "category": "Development",
       "tags": ["mcp", "minecraft", "modding", "multiloader"]
@@ -56,8 +56,8 @@
     },
     {
       "name": "study",
-      "description": "Academic study work by data: anti-AI writing checks, grammar check through LanguageTool, editable Word and PowerPoint on the institution's template, APA citations, reference links checked with an archived fallback, concept maps, typeset PDFs and decks, free-image sourcing, multi-area workspaces.",
-      "version": "0.6.0",
+      "description": "Academic study work by data: anti-AI writing checks, grammar check through LanguageTool, editable Word and PowerPoint on the institution's template and their PDFs, APA citations, reference links checked with an archived fallback, concept maps, typeset PDFs and decks, free-image sourcing, multi-area workspaces.",
+      "version": "0.7.0",
       "source": "./servers/study",
       "category": "Productivity",
       "tags": ["mcp", "study", "writing", "citations"]
@@ -65,7 +65,7 @@
     {
       "name": "uikit",
       "description": "Interface design measured, not argued: design tokens, the color pairs the code really uses, WCAG contrast, and a mockup checked against the design the app's code uses and packed into one self-contained file.",
-      "version": "0.4.2",
+      "version": "0.5.0",
       "source": "./servers/uikit",
       "category": "Development",
       "tags": ["mcp", "design", "contrast", "wcag", "accessibility"]

@@ -25,6 +25,7 @@ from studykit import (
     render_concept_map,
     render_document as _render_document,
     study_guide as _study_guide,
+    to_pdf as _to_pdf,
     toolkit as _toolkit,
     toolkit_groups as _toolkit_groups,
     workspace_init as _workspace_init,
@@ -38,13 +39,14 @@ mcp = FastMCP(
         "Academic and study work by data, for any field and any language. It carries no subject "
         "knowledge.\n"
         "Tools: writing_check, burstiness, grammar_check, final_check, study_guide, concept_map, "
-        "render_document, template_inspect, cite, check_links, image_search, toolkit, workspace_init, "
+        "render_document, template_inspect, to_pdf, cite, check_links, image_search, toolkit, workspace_init, "
         "area_add, reference_add, workspace_status.\n"
         "Work inside a workspace: workspace_init scaffolds one (conventions, styles, templates, "
         "tools, memory and per-area knowledge and bibliography) and writes its own CLAUDE.md; "
         "area_add adds a subject to it. render_document builds PDFs (report, slides) and editable "
         "Word and PowerPoint (docx, pptx) on the institution's own template, which template_inspect "
-        "describes first. The external dependencies live outside this server -- toolkit is the "
+        "describes first; to_pdf turns a Word or PowerPoint deliverable into its PDF. The external "
+        "dependencies live outside this server -- toolkit is the "
         "catalog of what to install (Typst, pandoc, diagram CLIs, LanguageTool) and which "
         "ones need a key. Read study_guide before writing or building anything, and "
         "study_guide('assignment') before reading a brief that arrives as a photo. final_check runs "
@@ -118,6 +120,16 @@ def template_inspect(path: str) -> str:
     and text boxes (the cover texts go in 'replace', sample paragraphs in 'remove'). PowerPoint: slide
     size, every layout with its name and placeholders, and the sample slides. It changes nothing."""
     return json.dumps(_inspect_template(path))
+
+
+@mcp.tool
+def to_pdf(path: str, out_dir: str = "", skip_empty_pages: bool = True) -> str:
+    """Convert a Word, PowerPoint or other office file to PDF, next to it or into out_dir, through
+    the Gotenberg server in the plugin option gotenberg_url (GOTENBERG_URL) or else LibreOffice's
+    soffice on PATH. skip_empty_pages drops the blank pages a document inserts on its own (a section
+    that starts on an odd page); pass false to keep them for double-sided printing. Answers the PDF
+    path, the converter used and the page count, or available=false when there is no converter."""
+    return json.dumps(_to_pdf(path, out_dir, skip_empty_pages))
 
 
 @mcp.tool(
@@ -230,8 +242,10 @@ def reference_add(path: str, area: str, fields: str, file: str = "") -> str:
 
 @mcp.tool
 def workspace_status(path: str) -> str:
-    """Summarize a study workspace: each area with its reference count, stored sources, and whether
-    a knowledge base exists."""
+    """Summarize a study workspace: per area its references, sources, works, scripts, deliverables
+    and the .bib entries a strict BibLaTeX reader (Typst, biber) refuses (bib_issues: a repeated
+    key, a year that is not four digits, an unreadable month); at the root its templates, shared
+    tools and work files by status."""
     return json.dumps(_workspace_status(path))
 
 

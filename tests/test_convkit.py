@@ -2,21 +2,65 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import tempfile
+from pathlib import Path
 
 import pytest
-from convkit import (
-    commit_style,
-    digest,
-    find_comments,
-    find_duplication,
-    find_format,
-    find_hardcoded,
-    find_inconsistent,
-    find_limits,
-    guide,
-    review_text,
-    topics,
-)
+from conftest import binary, server
+
+KINDS = ("comment", "doc_lines", "doc_long", "doc_repeats_name", "doc_rationale")
+KIND_ORDER = {"comment": 0, "doc_lines": 1, "doc_long": 1, "doc_rationale": 2, "doc_repeats_name": 3}
+
+
+def guide(topic=""):
+    return server("devkit").call("conventions", topic=topic)
+
+
+def topics():
+    return [line[2:].split(" (", 1)[0] for line in guide().splitlines() if line.startswith("- ")]
+
+
+def digest():
+    done = subprocess.run([str(binary("devkit")), "hook", "digest"], capture_output=True, text=True, encoding="utf-8")
+    return done.stdout.rstrip("\n")
+
+
+def commit_style(path="", count=30):
+    return server("devkit").call("commit_style", path=str(path), count=count)
+
+
+def find_hardcoded(path, allow=None, exclude=""):
+    return server("devkit").call("find_hardcoded", path=str(path), allow=",".join(allow or []), exclude=exclude)
+
+
+def find_inconsistent(path, rare=2, grid=4, exclude=""):
+    return server("devkit").call("find_inconsistent", path=str(path), rare=rare, grid=grid, exclude=exclude)
+
+
+def find_format(path, exclude="", detail=False):
+    return server("devkit").call("find_format", path=str(path), exclude=exclude, detail=detail)
+
+
+def find_duplication(path, window=6, exclude="", detail=False):
+    return server("devkit").call("find_duplication", path=str(path), window=window, exclude=exclude, detail=detail)
+
+
+def find_limits(path, exclude="", detail=False):
+    return server("devkit").call("find_limits", path=str(path), exclude=exclude, detail=detail)
+
+
+def find_comments(path, exclude="", detail=False):
+    return server("devkit").call("find_comments", path=str(path), exclude=exclude, detail=detail)
+
+
+def review_text(text, suffix):
+    with tempfile.TemporaryDirectory() as folder:
+        file = Path(folder) / f"sample{suffix}"
+        file.write_bytes(text.encode("utf-8"))
+        report = find_comments(file, detail=True)
+    items = [{key: value for key, value in item.items() if key != "file"} for kind in KINDS for item in report[kind]]
+    return sorted(items, key=lambda item: (item["line"], KIND_ORDER[item["kind"]]))
+
 
 _HAS_GIT = shutil.which("git") is not None
 

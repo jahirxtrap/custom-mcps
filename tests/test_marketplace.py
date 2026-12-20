@@ -14,12 +14,24 @@ PIN = util.module_from_spec(PIN_SPEC)
 PIN_SPEC.loader.exec_module(PIN)
 AUTHOR = "jahirtrap"
 REPOSITORY = "https://github.com/jahirxtrap/custom-mcps"
-SERVERS = sorted(path.name for path in (ROOT / "servers").iterdir() if (path / "pyproject.toml").is_file())
+PYTHON_SERVERS = sorted(path.parent.name for path in (ROOT / "servers").glob("*/pyproject.toml"))
+RUST_SERVERS = sorted(path.parent.name for path in (ROOT / "servers").glob("*/Cargo.toml"))
+SERVERS = sorted(PYTHON_SERVERS + RUST_SERVERS)
+WORKSPACE = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+CARGO_WORKSPACE = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))
 MARKETPLACE = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
 
 
 def _project(name: str) -> dict:
     return tomllib.loads((ROOT / "servers" / name / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+
+
+def _package(name: str) -> dict:
+    return tomllib.loads((ROOT / "servers" / name / "Cargo.toml").read_text(encoding="utf-8"))["package"]
+
+
+def _version(name: str) -> str:
+    return _package(name)["version"] if name in RUST_SERVERS else _project(name)["version"]
 
 
 def _read_json(path: Path) -> dict:
@@ -42,7 +54,7 @@ def test_plugin_manifest_matches_its_server(name):
     entry = _entry(name)
 
     assert manifest["name"] == name
-    assert manifest["version"] == entry["version"] == _project(name)["version"]
+    assert manifest["version"] == entry["version"] == _version(name)
     assert manifest["description"] == entry["description"]
     assert manifest["keywords"] == entry["tags"]
     assert manifest["author"]["name"] == AUTHOR
@@ -53,7 +65,7 @@ def test_plugin_manifest_matches_its_server(name):
     assert entry["source"] == f"./servers/{name}"
 
 
-@pytest.mark.parametrize("name", SERVERS)
+@pytest.mark.parametrize("name", PYTHON_SERVERS)
 def test_plugin_launches_its_installed_copy(name):
     launched = _read_json(ROOT / "servers" / name / ".mcp.json")["mcpServers"]
     project = _project(name)
@@ -80,7 +92,7 @@ def test_bundled_servers_are_pinned_and_every_option_is_declared_and_used(name):
     assert used == declared
 
 
-@pytest.mark.parametrize("name", SERVERS)
+@pytest.mark.parametrize("name", PYTHON_SERVERS)
 def test_plugin_needs_nothing_outside_its_folder(name):
     server = ROOT / "servers" / name
     tool = tomllib.loads((server / "pyproject.toml").read_text(encoding="utf-8"))["tool"]
@@ -89,8 +101,26 @@ def test_plugin_needs_nothing_outside_its_folder(name):
     assert all((server / package).is_dir() for package in tool["hatch"]["build"]["targets"]["wheel"]["packages"])
 
 
-@pytest.mark.parametrize("name", SERVERS)
+@pytest.mark.parametrize("name", PYTHON_SERVERS)
 def test_plugin_pins_what_the_lock_pins(name):
     server = ROOT / "servers" / name
 
     assert (server / PIN.CONSTRAINTS).read_text(encoding="utf-8") == PIN.pinned(server)
+
+
+@pytest.mark.parametrize("name", RUST_SERVERS)
+def test_rust_plugin_launches_its_release_binary_through_uv(name):
+    server = ROOT / "servers" / name
+    own = _read_json(server / ".mcp.json")["mcpServers"][name]
+    assert own["command"] == "uv"
+    assert own["args"] == ["run", "--no-project", "--python", ">=3.11", "python", "${CLAUDE_PLUGIN_ROOT}/launch.py"]
+    assert (server / "launch.py").is_file() and "env" not in own
+    assert _package(name)["name"] == f"{name}-mcp"
+
+
+@pytest.mark.parametrize("name", RUST_SERVERS)
+def test_rust_server_lives_in_the_cargo_workspace_and_out_of_the_uv_one(name):
+    assert f"servers/{name}" in CARGO_WORKSPACE["workspace"]["members"]
+    assert f"servers/{name}" in WORKSPACE["tool"]["uv"]["workspace"]["exclude"]
+    assert f"{name}-mcp" not in WORKSPACE["project"]["dependencies"]
+

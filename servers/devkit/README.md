@@ -4,8 +4,14 @@ An MCP server that carries **development conventions** and the checks that verif
 stacks (Java, Kotlin/Jetpack Compose, TypeScript/React, GDScript, Python). Guides say what to
 follow; tools look at the real code/history. All read-only.
 
-Built on [`fastmcp`](https://gofastmcp.com) over the dependency-free
-[`convkit`](src/convkit) library.
+Written in Rust on [`rmcp`](https://docs.rs/rmcp), the official Rust SDK for MCP: one static binary
+of about 5 MB that serves the tools and both hooks. Python is still read the way Python reads it: a
+port of the 3.11 tokenizer for comments and ruff's parser for docstrings. It answers exactly what the
+earlier Python version answered: before the switch both were called over MCP with the same 318
+requests (synthetic edge cases and real repositories on every stack) and returned the same JSON. Since
+then it no longer takes a line inside a string literal for a comment (a Rust string that continues on
+the next line, a raw string, a JS template literal, a `"""` block, a shell heredoc, an SQL string),
+which the Python version reported.
 
 ## Tools
 
@@ -26,11 +32,11 @@ The plugin ships a `SessionStart` hook (`hooks/hooks.json`) that prints the four
 (code, commit, ssot, dry) into the session context when it starts, resumes or compacts. Measured
 over real use, `conventions` was called hundreds of times per long session to reread those same
 topics after each compaction; now they are always there, and `conventions(topic)` is for the rest.
-The digest comes from the same data as the tool (`convkit.digest`), so there is one text to maintain.
+The digest comes from the same data as the tool (`src/guide.rs`), so there is one text to maintain.
 
 ## An edit that adds comments gets a notice
 
-A `PostToolUse` hook on `Edit`, `Write` and `MultiEdit` (`hooks/comments.py`) runs the same detector
+A `PostToolUse` hook on `Edit`, `Write` and `MultiEdit` (the same binary, `hook comments`) runs the same detector
 as `find_comments` over the file just written and keeps only the lines the edit introduced: what was
 in `old_string`, or already in the committed version of the file, is not Claude's. When something is
 left it answers with the lines, by number and kind, and the rule in one sentence; when nothing is, it
@@ -145,4 +151,12 @@ Every tool returns structured JSON / text and never writes anything.
 /plugin install devkit --marketplace jahirxtrap/custom-mcps
 ```
 
-The plugin runs the copy Claude Code installed, with `uv run` (it needs [uv](https://docs.astral.sh/uv/)), and stays on that version until you update the plugin. To register it on its own for any MCP client instead, see the [root README](../../README.md#use-it-from-claude-code).
+The plugin needs [uv](https://docs.astral.sh/uv/), which runs `launch.py`: on the first start of each
+version it downloads the binary for your system (Windows, macOS or Linux, x86_64 or ARM64) from this
+repository's GitHub release `devkit-<version>`, checks it against the release's `SHA256SUMS`, keeps
+it in the plugin's `bin/` folder and starts it; later starts, and both hooks (`launch.py hook digest`,
+`launch.py hook comments`), run the kept binary. It stays on that version until you update the plugin.
+
+Build it from a checkout with `cargo build --release -p devkit-mcp` (the binary lands in
+`target/release`); `scripts/register.py` registers that binary for any MCP client, see the
+[root README](../../README.md#use-it-from-claude-code).

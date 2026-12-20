@@ -13,13 +13,9 @@ resolution-markers = [
 members = [
     "buildkit-mcp",
     "custom-mcps",
-    "devkit-mcp",
-    "i18n-mcp",
-    "modkit-mcp",
     "pixelart-mcp",
     "sfx-mcp",
     "study-mcp",
-    "uikit-mcp",
 ]
 
 [[package]]
@@ -501,13 +497,9 @@ version = "0"
 source = { virtual = "." }
 dependencies = [
     { name = "buildkit-mcp" },
-    { name = "devkit-mcp" },
-    { name = "i18n-mcp" },
-    { name = "modkit-mcp" },
     { name = "pixelart-mcp" },
     { name = "sfx-mcp" },
     { name = "study-mcp" },
-    { name = "uikit-mcp" },
 ]
 
 [package.dev-dependencies]
@@ -519,13 +511,9 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "buildkit-mcp", editable = "servers/buildkit" },
-    { name = "devkit-mcp", editable = "servers/devkit" },
-    { name = "i18n-mcp", editable = "servers/i18n" },
-    { name = "modkit-mcp", editable = "servers/modkit" },
     { name = "pixelart-mcp", editable = "servers/pixelart" },
     { name = "sfx-mcp", editable = "servers/sfx" },
     { name = "study-mcp", editable = "servers/study" },
-    { name = "uikit-mcp", editable = "servers/uikit" },
 ]
 
 [package.metadata.requires-dev]
@@ -548,17 +536,6 @@ sdist = { url = "https://files.pythonhosted.org/packages/c1/b2/302560af7a43af5d4
 wheels = [
     { url = "https://files.pythonhosted.org/packages/9d/dc/dd0cba31b9dd3e28321152bb5099ee33b3c45aded4ae10f4a8318b306ed7/cyclopts-5.8.1-py3-none-any.whl", hash = "sha256:04fc8b9c62d0972a484dda2c0d185fec7bc3130cc499e13384019ab4c705b402", size = 311163, upload-time = "2026-12-18T21:30:06.021Z" },
 ]
-
-[[package]]
-name = "devkit-mcp"
-version = "0.5.1"
-source = { editable = "servers/devkit" }
-dependencies = [
-    { name = "fastmcp" },
-]
-
-[package.metadata]
-requires-dist = [{ name = "fastmcp", specifier = ">=4.2" }]
 
 [[package]]
 name = "dnspython"
@@ -728,17 +705,6 @@ sdist = { url = "https://files.pythonhosted.org/packages/cd/c4/0e5636363151a2a17
 wheels = [
     { url = "https://files.pythonhosted.org/packages/9b/43/832f631d32e4f1211caa2ba368317739fe71f0b8530e4c9d15dc454bac2a/httpx2_jsfetch-1.0-py3-none-any.whl", hash = "sha256:cb916b707601e69a07721aabc8f3f6659be3a6893bc1ff5c6f9e02241df2da32", size = 6382, upload-time = "2026-08-07T00:13:06.567Z" },
 ]
-
-[[package]]
-name = "i18n-mcp"
-version = "0.2.3"
-source = { editable = "servers/i18n" }
-dependencies = [
-    { name = "fastmcp" },
-]
-
-[package.metadata]
-requires-dist = [{ name = "fastmcp", specifier = ">=4.2" }]
 
 [[package]]
 name = "idna"
@@ -1011,17 +977,6 @@ sdist = { url = "https://files.pythonhosted.org/packages/d6/54/cfe61301667036ec9
 wheels = [
     { url = "https://files.pythonhosted.org/packages/b3/38/89ba8ad64ae25be8de66a6d463314cf1eb366222074cfda9ee839c56a4b4/mdurl-0.1.2-py3-none-any.whl", hash = "sha256:84008a41e51615a49fc9966191ff91509e3c40b939176e643fd50a5c2196b8f8", size = 9979, upload-time = "2022-08-14T12:40:09.779Z" },
 ]
-
-[[package]]
-name = "modkit-mcp"
-version = "0.2.4"
-source = { editable = "servers/modkit" }
-dependencies = [
-    { name = "fastmcp" },
-]
-
-[package.metadata]
-requires-dist = [{ name = "fastmcp", specifier = ">=4.2" }]
 
 [[package]]
 name = "numpy"
@@ -2048,7 +2003,7 @@ wheels = [
 
 [[package]]
 name = "study-mcp"
-version = "0.6.0"
+version = "0.7.0"
 source = { editable = "servers/study" }
 dependencies = [
     { name = "fastmcp" },
@@ -2098,17 +2053,6 @@ sdist = { url = "https://files.pythonhosted.org/packages/ff/50/0195198eb1d75bab7
 wheels = [
     { url = "https://files.pythonhosted.org/packages/de/0c/ea2544850a7c135e15033a5c7a8e7211136184b7ae63e2239d557c2b3019/typing_inspection-0.4.5-py3-none-any.whl", hash = "sha256:bc210535442b39e1bf2805e0c7a17dfd6a4ace760c84c7f7d16245d23a6b1c39", size = 14874, upload-time = "2026-11-04T14:13:22.616Z" },
 ]
-
-[[package]]
-name = "uikit-mcp"
-version = "0.4.2"
-source = { editable = "servers/uikit" }
-dependencies = [
-    { name = "fastmcp" },
-]
-
-[package.metadata]
-requires-dist = [{ name = "fastmcp", specifier = ">=4.2" }]
 
 [[package]]
 name = "uncalled-for"

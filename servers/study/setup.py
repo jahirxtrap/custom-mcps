@@ -11,11 +11,12 @@ web-only services) are always reported, never faked.
       Global: install the light tools, the CLIs and the skill plugins (prompting unless --all).
 
   uv run python servers/study/setup.py --workspace <dir> [--all] [--skills-from <dir>]
-      Workspace-scoped: keep config inside <dir> (TOOLKIT.md, .gitignore, styles/apa.csl,
-      .claude/skills, and .mcp.json only for video-audio when --all cloned it). Basics install the
-      light tools (typst, mmdr, resvg, oxipng: official release binaries into ~/.local/bin, no
-      browser, no Node) and repair pandoc when it is older than 2.11; --all adds the system CLIs,
-      video-audio and the skill plugins.
+      Workspace-scoped: keep config inside <dir> (TOOLKIT.md, the .env and .venv/ lines of
+      .gitignore, styles/apa.csl, .claude/skills, and the video-audio entry of .mcp.json when --all
+      cloned it; what those files already hold stays). Basics install the light tools
+      (typst, mmdr, resvg, oxipng: official release binaries into ~/.local/bin, no browser, no Node)
+      and repair pandoc when it is older than 2.11; --all adds the system CLIs, video-audio and the
+      skill plugins.
 """
 from __future__ import annotations
 
@@ -51,6 +52,7 @@ ARCH = "aarch64" if platform_module.machine().lower() in ("aarch64", "arm64") el
 TRIPLE = {"win": "pc-windows-msvc", "mac": "apple-darwin", "linux": "unknown-linux"}[PLATFORM]
 OS_NAME = {"win": "win", "mac": "macos", "linux": "linux"}[PLATFORM]
 ARCHIVES = (".zip", ".tar.gz", ".tar.xz")
+GITIGNORE_LINES = (".env", ".venv/")
 
 LIGHT_TOOLS = [
     {"bin": "typst", "repo": "typst/typst", "asset": "typst-{arch}-{triple}", "for": "APA papers and decks"},
@@ -305,11 +307,25 @@ def write_mcp_json(workspace: Path) -> None:
     video = workspace / "external" / "video-audio-mcp"
     if not (video / "server.py").exists():
         return
-    servers = {"video-audio": {"command": "uv", "args": ["run", "--directory", str(video), "server.py"]}}
-    (workspace / ".mcp.json").write_text(
-        json.dumps({"mcpServers": servers}, indent=2) + "\n", encoding="utf-8", newline="\n"
-    )
-    print(f"wrote {workspace / '.mcp.json'} (video-audio)")
+    path = workspace / ".mcp.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    except json.JSONDecodeError:
+        print(f"  {path.name} is not valid JSON; video-audio not added")
+        return
+    data.setdefault("mcpServers", {})["video-audio"] = {
+        "command": "uv", "args": ["run", "--directory", str(video), "server.py"],
+    }
+    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8", newline="\n")
+    print(f"added video-audio to {path}")
+
+
+def update_gitignore(workspace: Path) -> None:
+    path = workspace / ".gitignore"
+    current = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    missing = [line for line in GITIGNORE_LINES if line not in current]
+    if missing:
+        path.write_text("\n".join(current + missing) + "\n", encoding="utf-8", newline="\n")
 
 
 def install_video_audio(workspace: Path) -> None:
@@ -363,7 +379,7 @@ def workspace_setup(workspace: Path, all_: bool, skills_from: str) -> None:
     write_mcp_json(workspace)
     warm_bundled_servers()
     (workspace / "TOOLKIT.md").write_text(toolkit() + "\n", encoding="utf-8", newline="\n")
-    (workspace / ".gitignore").write_text(".env\n.venv/\n*.png\n", encoding="utf-8", newline="\n")
+    update_gitignore(workspace)
 
     styles = workspace / "styles"
     styles.mkdir(parents=True, exist_ok=True)

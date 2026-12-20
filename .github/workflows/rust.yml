@@ -1,0 +1,118 @@
+name: Rust servers
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - Cargo.toml
+      - Cargo.lock
+      - servers/*/Cargo.toml
+      - servers/*/src/**.rs
+      - .github/workflows/rust.yml
+    tags: ["*-[0-9]+.[0-9]+.[0-9]+"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-pc-windows-msvc, os: windows-latest, test: true }
+          - { target: aarch64-pc-windows-msvc, os: windows-latest, test: false }
+          - { target: x86_64-apple-darwin, os: macos-latest, test: false }
+          - { target: aarch64-apple-darwin, os: macos-latest, test: true }
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-latest, test: true }
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm, test: true }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: stable
+          targets: ${{ matrix.target }}
+          components: rustfmt, clippy
+
+      - name: Lint
+        if: matrix.test
+        run: |
+          cargo fmt --all --check
+          cargo clippy --locked --workspace --target ${{ matrix.target }} -- -D warnings
+
+      - name: Install musl
+        if: contains(matrix.target, 'linux-musl')
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: ${{ matrix.target }}
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+
+      - name: Test
+        if: matrix.test
+        run: cargo test --locked --workspace --target ${{ matrix.target }}
+
+      - name: Build
+        run: cargo build --locked --release --workspace --target ${{ matrix.target }}
+
+      - name: Stage binaries
+        run: |
+          mkdir dist
+          suffix=""
+          if [[ "${{ matrix.target }}" == *windows* ]]; then suffix=".exe"; fi
+          for manifest in servers/*/Cargo.toml; do
+            server=$(dirname "$manifest")
+            name=$(basename "$server")
+            version=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$server/.claude-plugin/plugin.json")
+            cp "target/${{ matrix.target }}/release/${name}-mcp${suffix}" "dist/${name}-${version}-${{ matrix.target }}${suffix}"
+          done
+          ls -la dist
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Pick the tagged server
+        run: |
+          tag="$GITHUB_REF_NAME"
+          name="${tag%-*}"
+          version="${tag##*-}"
+          declared=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "servers/$name/.claude-plugin/plugin.json")
+          if [ "$declared" != "$version" ]; then
+            echo "tag $tag does not match servers/$name, which declares $declared"
+            exit 1
+          fi
+          mkdir release
+          cp dist/"$name-$version"-* release/
+          (cd release && sha256sum -- * > SHA256SUMS)
+          ls -la release
+          cat release/SHA256SUMS
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes "Binaries of $GITHUB_REF_NAME for every system, with SHA256SUMS."

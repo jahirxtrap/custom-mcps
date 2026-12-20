@@ -1,0 +1,13 @@
+[package]
+name = "compat"
+version = "0.1.0"
+description = "What the Rust servers share: files read the way pathlib reads them, Python number formatting, MCP replies."
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+rmcp.workspace = true
+serde_json.workspace = true

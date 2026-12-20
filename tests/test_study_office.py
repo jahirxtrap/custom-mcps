@@ -7,6 +7,7 @@ from docx.oxml.ns import qn
 from PIL import Image
 from pptx import Presentation
 from studykit import final_check, inspect_template, render_document, workspace_init, workspace_status
+from studykit.assets import TOOLS_PATHS
 from studykit.grammar import HOME_VAR, URL_VAR
 
 
@@ -219,7 +220,10 @@ def test_workspace_status_lists_what_the_workspace_really_holds(tmp_path):
     (area / "out" / "talk.pptx").write_bytes(b"")
 
     status = workspace_status(str(tmp_path))
-    assert status["tools"] == [{"module": "cover", "does": "Cover page with the institution banner."}]
+    assert status["tools"] == [
+        {"module": "cover", "does": "Cover page with the institution banner."},
+        {"module": "paths", "does": TOOLS_PATHS.splitlines()[0].strip('"')},
+    ]
     templates = {"docx": ["format.docx"], "json": ["concept-map-example.json"], "typ": ["paper-apa7.typ"]}
     assert status["templates"] == templates
     assert status["works"] == {"count": 1, "by_status": {"delivered": 1}}

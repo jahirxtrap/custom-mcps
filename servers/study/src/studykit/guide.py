@@ -103,6 +103,15 @@ _TOOLKIT: dict[str, list[dict[str, str]]] = {
             "<area>/out/paper.pdf (packages download on the first compile)",
         },
         {
+            "name": "PDF from Word or PowerPoint (to_pdf tool)",
+            "what": "the PDF of a docx or pptx deliverable, next to it; skip_empty_pages drops the blank pages a "
+            "section that starts on an odd page inserts",
+            "install": "one of: a Gotenberg server (Docker image gotenberg/gotenberg) or LibreOffice (winget install "
+            "TheDocumentFoundation.LibreOffice  |  brew install --cask libreoffice  |  apt install libreoffice)",
+            "configure": "plugin option gotenberg_url (claude plugin configure study@custom-mcps), or GOTENBERG_URL on "
+            "a standalone registration; without it soffice must be on PATH",
+        },
+        {
             "name": "Anthropic document skills (docx, pptx, xlsx, pdf)",
             "what": "create and read Office documents and PDFs",
             "install": "enable the document skills in Claude Code (see docs.claude.com skills)",

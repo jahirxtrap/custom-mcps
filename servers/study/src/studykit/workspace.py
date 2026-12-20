@@ -1,6 +1,7 @@
 """Create and manage a multi-area study workspace on disk."""
 from __future__ import annotations
 
+import ast
 import re
 import shutil
 import subprocess
@@ -20,13 +21,15 @@ from .assets import (
     MEMORY_LOG,
     MEMORY_PROFILE,
     PAPER_APA7_TYP,
+    REQUIREMENTS,
+    TOOLS_PATHS,
     TOOLS_README,
     VISUAL_GUIDE,
     WORKS_README,
     WORKSPACE_CLAUDE,
     WRITING_RULES,
 )
-from .cite import bibtex_entry, bibtex_key
+from .cite import bib_issues, bib_keys, bibtex_entry, bibtex_key, unique_key
 from .normalize import PAGE_BREAK, normalize_extracted
 
 _PLAINTEXT = ("md", "markdown", "txt")
@@ -35,7 +38,6 @@ _WORK_FOLDERS = ("documents", "slides")
 _OUT = "out"
 _LIBRARY = "library"
 _FRONTMATTER = re.compile(r"\A---\n(.*?)\n---", re.DOTALL)
-_DOCSTRING = re.compile(r'^\s*(?:r|u)?(?:"""|\'\'\')\s*([^\n"\']+)', re.MULTILINE)
 
 
 def _slug(name: str) -> str:
@@ -92,6 +94,7 @@ def _create_area(root: Path, name: str) -> str:
     base = root / "areas" / slug
     (base / "library" / "sources").mkdir(parents=True, exist_ok=True)
     (base / "library" / "md").mkdir(parents=True, exist_ok=True)
+    (base / "library" / "images").mkdir(parents=True, exist_ok=True)
     (base / _OUT).mkdir(exist_ok=True)
     _write_if_absent(base / "knowledge.md", KNOWLEDGE_TEMPLATE.format(area=name))
     _write_if_absent(base / "references.bib", BIB_HEADER.format(area=name))
@@ -114,6 +117,8 @@ def workspace_init(path: str, areas: list[str] | None = None) -> dict[str, Any]:
         root / "templates" / "paper-apa7.typ": PAPER_APA7_TYP,
         root / "templates" / "concept-map-example.json": CONCEPT_MAP_EXAMPLE,
         root / "tools" / "README.md": TOOLS_README,
+        root / "tools" / "paths.py": TOOLS_PATHS,
+        root / "requirements.txt": REQUIREMENTS,
     }
     created = [str(p.relative_to(root)) for p, content in files.items() if _write_if_absent(p, content)]
     slugs = [_create_area(root, name) for name in (areas or [])]
@@ -134,13 +139,13 @@ def reference_add(path: str, area: str, fields: dict[str, Any], file: str = "") 
     if not base.exists():
         raise FileNotFoundError(f"area '{slug}' not found; add it with area_add")
 
+    bib = base / "references.bib"
+    existing = bib.read_text(encoding="utf-8") if bib.exists() else ""
     data = dict(fields)
-    key = str(data.get("key", "")).strip() or bibtex_key(data)
+    key = unique_key(str(data.get("key", "")).strip() or bibtex_key(data), set(bib_keys(existing)))
     data["key"] = key
     entry = bibtex_entry(data)
 
-    bib = base / "references.bib"
-    existing = bib.read_text(encoding="utf-8") if bib.exists() else ""
     prefix = "" if not existing or existing.endswith("\n") else "\n"
     with bib.open("a", encoding="utf-8", newline="\n") as handle:
         handle.write(f"{prefix}{entry}\n")
@@ -177,8 +182,11 @@ def _frontmatter(path: Path) -> dict[str, str]:
 
 
 def _docstring_line(path: Path) -> str:
-    match = _DOCSTRING.search(path.read_text(encoding="utf-8", errors="replace"))
-    return match.group(1).strip() if match else ""
+    try:
+        docstring = ast.get_docstring(ast.parse(path.read_text(encoding="utf-8", errors="replace"))) or ""
+    except (SyntaxError, ValueError):
+        return ""
+    return next(iter(docstring.splitlines()), "").strip()
 
 
 def _by_suffix(files: list[Path]) -> dict[str, int]:
@@ -218,7 +226,8 @@ def _templates(root: Path) -> dict[str, list[str]]:
 
 def _area_status(entry: Path) -> dict[str, Any]:
     bib = entry / "references.bib"
-    refs = len(re.findall(r"(?m)^@", bib.read_text(encoding="utf-8"))) if bib.exists() else 0
+    bib_text = bib.read_text(encoding="utf-8", errors="replace") if bib.exists() else ""
+    refs = len(re.findall(r"(?m)^@", bib_text))
     sources = entry / _LIBRARY / "sources"
     source_count = len([p for p in sources.iterdir() if p.is_file()]) if sources.exists() else 0
     works = {
@@ -232,6 +241,7 @@ def _area_status(entry: Path) -> dict[str, Any]:
     return {
         "area": entry.name,
         "references": refs,
+        "bib_issues": bib_issues(bib_text),
         "sources": source_count,
         "has_knowledge": (entry / "knowledge.md").exists(),
         "works": works,

@@ -6,7 +6,8 @@
       "env": {
         "PYTHONPATH": "${CLAUDE_PLUGIN_ROOT}/src",
         "LANGUAGETOOL_URL": "${user_config.languagetool_url}",
-        "LANGUAGETOOL_HOME": "${user_config.languagetool_home}"
+        "LANGUAGETOOL_HOME": "${user_config.languagetool_home}",
+        "GOTENBERG_URL": "${user_config.gotenberg_url}"
       }
     },
     "openalex": {

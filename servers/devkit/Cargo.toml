@@ -1,0 +1,21 @@
+[package]
+name = "devkit-mcp"
+version = "0.6.0"
+description = "MCP server for development conventions and the checks that verify them."
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+compat.workspace = true
+fancy-regex.workspace = true
+indexmap.workspace = true
+rmcp.workspace = true
+ruff_python_ast.workspace = true
+ruff_python_parser.workspace = true
+ruff_text_size.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true

@@ -4,15 +4,13 @@ import asyncio
 
 import pytest
 from buildkit_mcp.server import mcp as buildkit
-from devkit_mcp.server import mcp as devkit
+from conftest import RUST_SERVERS
 from fastmcp import Client
-from i18n_mcp.server import mcp as i18n
-from modkit_mcp.server import mcp as modkit
 from pixelart_mcp.server import mcp as pixelart
 from sfx_mcp.server import mcp as sfx
 from study_mcp.server import mcp as study
 
-SERVERS = [buildkit, devkit, i18n, modkit, pixelart, sfx, study]
+SERVERS = [buildkit, pixelart, sfx, study]
 
 
 def _tool_names(server) -> set[str]:
@@ -36,3 +34,13 @@ def test_instructions_name_every_registered_tool(server):
     listed = server.instructions.split("Tools:", 1)[1]
     missing = {name for name in _tool_names(server) if name not in listed}
     assert not missing
+
+
+@pytest.mark.parametrize("name", RUST_SERVERS)
+def test_every_rust_server_names_its_tools_in_its_instructions(rust_server, name):
+    server = rust_server(name)
+    text = server.info()["instructions"]
+    assert "Tools:" in text and len(text.splitlines()) >= 3
+    listed = text.split("Tools:", 1)[1]
+    assert not {tool for tool in server.tools() if tool not in listed}
+
