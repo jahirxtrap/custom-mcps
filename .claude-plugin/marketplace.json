@@ -32,8 +32,8 @@
     },
     {
       "name": "modkit",
-      "description": "Inspect and validate multiloader Minecraft mod workspaces (Fabric, Forge, NeoForge, Quilt): list, inspect, loader sync, structure and JSON checks, with the workspace's conventions read from its own mods.",
-      "version": "0.4.0",
+      "description": "Inspect and validate multiloader Minecraft mod workspaces (Fabric, Forge, NeoForge, Quilt): list, inspect, loader sync, structure and JSON checks with the workspace's conventions read from its own mods, port plans learned from the mods already ported, and checks before publishing.",
+      "version": "0.5.0",
       "source": "./servers/modkit",
       "category": "Development",
       "tags": ["mcp", "minecraft", "modding", "multiloader"]

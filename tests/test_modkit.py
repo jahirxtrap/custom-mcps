@@ -4,8 +4,18 @@ import pytest
 
 TOOLS = [
     "check_access", "check_json", "check_structure", "decompile_guide", "find_symbol", "list_mods", "loader_sync",
-    "mod_info",
+    "mod_info", "port_plan", "release_check",
 ]
+PUBLISH = """publishMods {
+    changelog = rootProject.file("CHANGELOG.md").text
+    def gameVersions = ["26.1"]
+    curseforge {
+        accessToken = System.getenv("MODKIT_TEST_TOKEN_NEVER_SET")
+        projectId = "123"
+        minecraftVersions.addAll(gameVersions)
+    }
+}
+"""
 CODE = "package com.x;\nclass Foo {}\n"
 STALE = "package com.x;\nclass Foo { int stale; }\n"
 
@@ -134,6 +144,44 @@ def test_conventions_come_from_the_workspace_not_from_a_fixed_rule(modkit, tmp_p
     json_report = modkit.call("check_json", path=str(tmp_path / "gamma"))
     assert json_report["conventions"]["trailing_newline"]["value"] is True
     assert [violation["problems"] for violation in json_report["violations"]] == [["no trailing newline"]]
+
+
+def _properties(folder, **values):
+    with (folder / "gradle.properties").open("a", encoding="utf-8") as file:
+        file.writelines(f"{key}={value}\n" for key, value in values.items())
+
+
+def test_port_plan_learns_from_the_mods_already_ported(modkit, tmp_path):
+    for name in ("Alpha", "Beta"):
+        _properties(_make_mod(tmp_path, name, name.lower(), "26.1", 25), fabric_api_version="0.1+26.1")
+        _properties(_make_mod(tmp_path, name, name.lower(), "26.2", 25), fabric_api_version="0.2+26.2", new_key="x")
+    gamma = _make_mod(tmp_path, "Gamma", "gamma", "26.1", 25)
+    _properties(gamma, fabric_api_version="0.1+26.1", version="26.1-1.4.0")
+    plan = modkit.call("port_plan", path=str(gamma), target="26.2")
+    changes = {change["key"]: change for change in plan["properties"]}
+    assert changes["fabric_api_version"]["then"] == "0.2+26.2" and "2 of 2" in changes["fabric_api_version"]["because"]
+    assert changes["version"]["then"] == "26.2-1.4.0" and changes["minecraft_version"]["then"] == "26.2"
+    assert plan["new_properties"] == [{"key": "new_key", "value": "x", "mods": 2}]
+    assert plan["target"]["folder"].endswith("gamma-26.2-multi") and plan["target"]["exists"] is False
+    assert (sorted(plan["already_ported"]), plan["still_on_source"]) == (["Alpha", "Beta"], [])
+    assert any("port/26.2/primers" in url for url in plan["references"]["primers"])
+    assert modkit.result("port_plan", path=str(gamma), target="26.1").is_error
+
+
+def test_release_check_reads_publish_mods_the_changelog_and_the_version_step(modkit, tmp_path):
+    older = _make_mod(tmp_path, "Alpha", "alpha", "26.1", 25)
+    _properties(older, version="26.1-1.0.0")
+    newer = _make_mod(tmp_path, "Alpha", "alpha", "26.2", 25)
+    _properties(newer, version="26.2-1.0.2")
+    (newer / "fabric" / "build.gradle").write_text(PUBLISH, encoding="utf-8")
+    report = modkit.call("release_check", path=str(newer))
+    assert report["previous"]["version"] == "26.1-1.0.0" and report["previous"]["step"] == "skips"
+    assert report["targets"] == [{"loader": "fabric", "modrinth": None, "curseforge": "123", "game_versions": ["26.1"],
+                                  "tokens": {"MODKIT_TEST_TOKEN_NEVER_SET": False}}]
+    assert any("CHANGELOG.md is missing" in issue for issue in report["issues"])
+    assert any("publishes for 26.1 but minecraft_version is 26.2" in issue for issue in report["issues"])
+    (newer / "CHANGELOG.md").write_text("- Update to 26.2\n", encoding="utf-8")
+    assert modkit.call("release_check", path=str(newer))["changelog"]["head"] == ["- Update to 26.2"]
 
 
 def test_check_json(modkit, workspace):

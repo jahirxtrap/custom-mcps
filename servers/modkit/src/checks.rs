@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{self, Path, PathBuf};
 
 use compat::{py_path, read_text, relative_posix, rglob, splitlines};
 use indexmap::IndexMap;
@@ -55,7 +55,8 @@ fn workspace_of(base: &Path) -> &Path {
 
 pub fn peers_of(base: &Path) -> Vec<PathBuf> {
     let own = base.canonicalize().unwrap_or_else(|_| base.to_path_buf());
-    version_dirs(workspace_of(&own))
+    let walked = path::absolute(base).unwrap_or_else(|_| base.to_path_buf());
+    version_dirs(workspace_of(&walked))
         .into_iter()
         .filter(|folder| folder.canonicalize().unwrap_or_else(|_| folder.clone()) != own)
         .collect()

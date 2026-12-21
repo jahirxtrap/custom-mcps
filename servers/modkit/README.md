@@ -23,14 +23,18 @@ the 183 version folders of a real workspace) and returned the same JSON.
 | `check_json` | Scan assets/data JSON for the files that break the folder's own convention on the trailing newline and line endings, and empty files. |
 | `check_access` | Access Widener / Transformer presence + cross-loader parity + `.aw` header vs MC version. |
 | `find_symbol` | Find an API/class/method across all loaders' Java; returns file + line per hit. |
+| `port_plan` | Plan a port to another Minecraft version, writing nothing: each `gradle.properties` value with the one it should take, learned from the mods of the workspace already on the target (or by swapping the Minecraft version inside the value), properties they gained, the target folder, Java per side, which mods are ported and which are not, and the primers and misode changelog to read. |
+| `release_check` | Before publishing a version folder: a version and a changelog, the version's step from the same mod's previous Minecraft version (same, next, skips, lower), each loader's `publishMods` targets (ids, game versions against `minecraft_version`, whether each token is set) and whether Modrinth already has the version. |
 | `decompile_guide` | The strategy for reading the MC/loader API with `minecraft-dev` + `mcmodding-mcp`: per-loader decompile jars and merge steps (incl. the NeoForge sources-jar step), vanilla source, and migration refs (primers/misode/mcasset). |
 
 ## What it does NOT do
 
 It does not analyze API changes, decompile, or diff Minecraft versions — that is
 `minecraft-dev`'s job. `modkit` stays the mechanical layer (inventory, structure, sync,
-search) and `decompile_guide` only **points** to `minecraft-dev`'s tools, it does not run
-them. Publishing order is intentionally excluded (it is mod-specific, not generic).
+search, port plans, release checks) and `decompile_guide` only **points** to `minecraft-dev`'s
+tools, it does not run them. It never writes a file nor publishes: `port_plan` and `release_check`
+report, and the build publishes. Publishing order is intentionally excluded (it is mod-specific,
+not generic).
 
 ## Embedded conventions
 

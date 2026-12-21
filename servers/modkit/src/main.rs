@@ -2,6 +2,7 @@ mod checks;
 mod compare;
 mod guide;
 mod props;
+mod release;
 mod scan;
 
 use std::error::Error;
@@ -32,6 +33,13 @@ struct PathArgs {
 struct SymbolArgs {
     path: String,
     symbol: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+struct PortArgs {
+    path: String,
+    target: String,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -118,6 +126,29 @@ impl Modkit {
     }
 
     #[tool(
+        description = "Plan a port of a version folder to another Minecraft version (`target`), writing nothing: each \
+        gradle.properties value with the one it should take, learned from the mods of the same workspace already on \
+        the target (what they moved from this same value to) or by swapping the Minecraft version inside the value; \
+        properties those mods gained; the target folder name and whether it exists; the Java version for each side; \
+        which mods are already ported and which still are not; and the NeoForge primers (both branch prefixes) and \
+        misode changelog for the target."
+    )]
+    fn port_plan(&self, Parameters(args): Parameters<PortArgs>) -> CallToolResult {
+        reply(release::port_plan(&args.path, &args.target))
+    }
+
+    #[tool(
+        description = "Check a version folder before publishing it, read-only: a version in gradle.properties, a \
+        non-empty changelog (the file publishMods reads), the version's step from the same mod's previous Minecraft \
+        version (same for a port, next, or one that skips or goes lower), each loader's publishMods targets (Modrinth \
+        and CurseForge ids, game versions against minecraft_version, whether each token variable is set), and \
+        whether Modrinth already has this version (public API, network)."
+    )]
+    fn release_check(&self, Parameters(args): Parameters<PathArgs>) -> CallToolResult {
+        reply(release::release_check(&args.path))
+    }
+
+    #[tool(
         description = "How to read the Minecraft and loader APIs with the minecraft-dev MCP (@mcdxai/minecraft-dev-mcp) \
         and mcmodding-mcp: per-loader decompile jar locations and merge steps (fabric/forge/neoforge, including the \
         NeoForge sources-jar step), vanilla source, and migration references (primers, misode, mcasset). All of it or \
@@ -132,8 +163,9 @@ impl Modkit {
     name = "modkit",
     instructions = "Multiloader Minecraft mod workspaces (fabric / forge / neoforge): inspect and validate. \
     Domain-specific but project-agnostic, it scans whatever tree it is given. Read-only.\nTools: list_mods, mod_info, \
-    loader_sync, check_structure, check_json, check_access, find_symbol, decompile_guide.\nReach for it before and after \
-    editing a mod; loader_sync is what catches code that drifted between the three loaders."
+    loader_sync, check_structure, check_json, check_access, find_symbol, port_plan, release_check, decompile_guide.\n\
+    Reach for it before and after editing a mod; loader_sync is what catches code that drifted between the three \
+    loaders. Start a port with port_plan and run release_check on each folder before publishing it."
 )]
 impl ServerHandler for Modkit {}
 

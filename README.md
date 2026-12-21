@@ -113,6 +113,10 @@ from the workspace's other mods. All tools are read-only.
   facts (Java per version, the AW header) and against the workspace's own conventions, each shown
   with how many version folders agree (mixins.json and AW/AT parity across loaders too).
 - **find_symbol** locates an API across all loaders — handy when migrating versions.
+- **port_plan** plans a port to the next Minecraft version from what the mods already ported did
+  (every `gradle.properties` change with how many mods made it), and **release_check** checks a
+  folder before publishing: changelog, a version that skips or goes back, game versions, tokens and
+  whether Modrinth already has it.
 - **decompile_guide** carries the strategy for reading the MC/loader API with `minecraft-dev` and
   `mcmodding-mcp` — per-loader decompile jars and merge steps (including the NeoForge sources-jar
   step), vanilla source, and migration references (primers, misode, mcasset). It points; it never
