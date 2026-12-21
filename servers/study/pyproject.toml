@@ -1,6 +1,6 @@
 [project]
 name = "study-worker"
-version = "0.8.0"
+version = "0.8.1"
 description = "The Python part of the study server: ReportLab PDFs, Word and PowerPoint on a template, PDF text by pdfium."
 requires-python = ">=3.11"
 license = "MIT"

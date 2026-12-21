@@ -46,13 +46,17 @@ fn io_error(path: &Path, error: std::io::Error) -> String {
     format!("{}: {error}", path_text(path))
 }
 
+fn form_field(text: &str) -> String {
+    text.replace('"', "%22").replace('\r', "%0D").replace('\n', "%0A")
+}
+
 fn multipart(source: &Path, skip_empty: bool) -> Result<(Vec<u8>, String), String> {
     let boundary = compat::uuid_hex();
     let mut body = format!(
         "--{boundary}\r\nContent-Disposition: form-data; name=\"skipEmptyPages\"\r\n\r\n{skip_empty}\r\n\
         --{boundary}\r\nContent-Disposition: form-data; name=\"files\"; filename=\"{}\"\r\n\
         Content-Type: application/octet-stream\r\n\r\n",
-        compat::file_name(source)
+        form_field(&compat::file_name(source))
     )
     .into_bytes();
     body.extend(fs::read(source).map_err(|error| io_error(source, error))?);
@@ -156,4 +160,14 @@ pub fn to_pdf(path: &str, out_dir: &str, skip_empty_pages: bool) -> Result<Value
         "pages": pages(&target),
         "skip_empty_pages": skip_empty_pages,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_name_stays_inside_its_form_field() {
+        assert_eq!(form_field("a\"b\r\nc.docx"), "a%22b%0D%0Ac.docx");
+    }
 }

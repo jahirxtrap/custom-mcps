@@ -6,7 +6,7 @@ use compat::py_str;
 use fancy_regex::Regex;
 use serde_json::{Map, Value};
 use unicode_normalization::UnicodeNormalization;
-use web::net::http_error;
+use web::net::{self, Failure};
 
 use crate::re::{captures, hit, pattern};
 
@@ -45,6 +45,7 @@ const MAPPING: &[(&str, &str)] = &[
     ("site", "howpublished"),
 ];
 const DOI_TIMEOUT: Duration = Duration::from_secs(15);
+const BIBTEX: &str = "application/x-bibtex; charset=utf-8";
 
 static YEAR: LazyLock<Regex> = LazyLock::new(|| pattern(r"\A\d{4}\z"));
 static ENTRY: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?sm)@(\w+)\s*\{\s*([^,\s]+)\s*,(.*?)(?=^@|\z)"));
@@ -328,17 +329,16 @@ pub fn doi_to_bibtex(doi: &str) -> Result<String, String> {
     let trimmed = compat::py_strip(doi);
     let clean = trimmed.strip_prefix("https://doi.org/").unwrap_or(trimmed);
     let clean = compat::py_strip(clean.strip_prefix("doi:").unwrap_or(clean));
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(DOI_TIMEOUT))
-        .build()
-        .into();
-    let mut response = agent
-        .get(format!("https://doi.org/{clean}"))
-        .header("Accept", "application/x-bibtex; charset=utf-8")
-        .header("User-Agent", "studykit")
-        .call()
-        .map_err(|error| http_error(&error))?;
-    let bytes = response.body_mut().read_to_vec().map_err(|error| error.to_string())?;
+    let mut opened =
+        net::open(&format!("https://doi.org/{clean}"), DOI_TIMEOUT, BIBTEX).map_err(|failure| match failure {
+            Failure::Status { code, .. } => net::status_error(code),
+            Failure::Reason(reason) => reason,
+        })?;
+    let bytes = opened
+        .response
+        .body_mut()
+        .read_to_vec()
+        .map_err(|error| error.to_string())?;
     Ok(compat::py_strip(&String::from_utf8_lossy(&bytes)).to_string())
 }
 

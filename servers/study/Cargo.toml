@@ -1,6 +1,6 @@
 [package]
 name = "study-mcp"
-version = "0.8.0"
+version = "0.8.1"
 description = "MCP server for academic study work by data, any field and any language."
 edition.workspace = true
 license.workspace = true

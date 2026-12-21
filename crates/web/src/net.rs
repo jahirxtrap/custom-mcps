@@ -167,15 +167,17 @@ pub fn reason(error: &ureq::Error) -> String {
     compat::clip(&text, 80)
 }
 
+pub fn status_error(code: u16) -> String {
+    let phrase = StatusCode::from_u16(code)
+        .ok()
+        .and_then(|status| status.canonical_reason())
+        .unwrap_or_default();
+    format!("HTTP Error {code}: {phrase}")
+}
+
 pub fn http_error(error: &ureq::Error) -> String {
     match error {
-        ureq::Error::StatusCode(code) => {
-            let phrase = StatusCode::from_u16(*code)
-                .ok()
-                .and_then(|status| status.canonical_reason())
-                .unwrap_or_default();
-            format!("HTTP Error {code}: {phrase}")
-        }
+        ureq::Error::StatusCode(code) => status_error(*code),
         other => other.to_string(),
     }
 }
