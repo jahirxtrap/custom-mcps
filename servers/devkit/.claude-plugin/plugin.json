@@ -1,6 +1,6 @@
 {
   "name": "devkit",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "description": "Development conventions plus the checks that verify them: commits, hardcoded tokens, spacing, format, duplication, comments and the hard capacities a growing value will hit, and one review of a git change, with the project's own linters, that separates what it introduced from what was already there. The core rules reach every session at its start and after each compaction, and an edit that adds comments gets a notice.",
   "author": {
     "name": "jahirtrap",

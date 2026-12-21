@@ -1,7 +1,8 @@
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Output};
-use std::sync::LazyLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{LazyLock, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -632,19 +633,27 @@ pub fn run<'a>(root: &str, changed: impl Iterator<Item = &'a String>) -> Vec<Run
             }
         }
     }
+    let jobs: Vec<((Kind, PathBuf), Vec<String>)> = jobs.into_iter().collect();
+    let next = AtomicUsize::new(0);
+    let done: Mutex<Vec<(usize, Run)>> = Mutex::new(Vec::new());
+    let half = thread::available_parallelism().map_or(1, |cores| (cores.get() / 2).max(1));
     thread::scope(|scope| {
-        let running: Vec<_> = jobs
-            .iter()
-            .map(|((kind, folder), files)| {
-                let base = &base;
-                scope.spawn(move || execute(*kind, folder, base, files))
-            })
-            .collect();
-        running
-            .into_iter()
-            .map(|job| job.join().expect("linter thread"))
-            .collect()
-    })
+        for _ in 0..half.min(jobs.len()) {
+            scope.spawn(|| {
+                loop {
+                    let index = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(((kind, folder), files)) = jobs.get(index) else {
+                        break;
+                    };
+                    let run = execute(*kind, folder, &base, files);
+                    done.lock().expect("linter results").push((index, run));
+                }
+            });
+        }
+    });
+    let mut done = done.into_inner().expect("linter results");
+    done.sort_by_key(|(index, _)| *index);
+    done.into_iter().map(|(_, run)| run).collect()
 }
 
 #[cfg(test)]

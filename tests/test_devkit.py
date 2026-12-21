@@ -116,6 +116,35 @@ def test_review_runs_the_linters_the_project_configures(devkit, tmp_path):
     assert devkit.call("review", path=str(tmp_path))["linters"] == []
 
 
+def test_review_runs_linters_on_half_the_cores_at_most(devkit, tmp_path):
+    if shutil.which("node") is None:
+        pytest.skip("node is not on PATH")
+    git = _repo(tmp_path)
+    log = tmp_path / "log"
+    log.mkdir()
+    script = (
+        "const fs = require('fs');\nconst start = Date.now();\n"
+        f"setTimeout(() => {{ fs.writeFileSync({json.dumps(str(log))} + '/' + process.pid, start + ' ' + Date.now());"
+        " console.log('[]'); }, 300);\n"
+    )
+    cores = os.cpu_count() or 1
+    for index in range(cores + 1):
+        package = tmp_path / f"package{index}"
+        tool = package / "node_modules" / "eslint" / "bin" / "eslint.js"
+        tool.parent.mkdir(parents=True)
+        tool.write_text(script, encoding="utf-8")
+        (package / "eslint.config.js").write_text("module.exports = [];\n", encoding="utf-8")
+        (package / "app.js").write_text("var value = 1;\n", encoding="utf-8")
+    (tmp_path / ".gitignore").write_text("node_modules/\nlog/\n", encoding="utf-8")
+    git("add", ".gitignore")
+    git("commit", "-q", "-m", "init")
+    runs = devkit.call("review", path=str(tmp_path), linters=True)["linters"]
+    assert len(runs) == cores + 1 and not [run for run in runs if run.get("error")]
+    spans = [tuple(map(int, path.read_text().split())) for path in log.iterdir()]
+    together = max(sum(start <= moment < end for start, end in spans) for moment, _ in spans)
+    assert together <= max(1, cores // 2)
+
+
 def test_review_never_runs_an_environment_committed_to_the_repo(devkit, tmp_path):
     git = _repo(tmp_path)
     tool = tmp_path / ".venv" / ("Scripts/mypy.exe" if os.name == "nt" else "bin/mypy")
