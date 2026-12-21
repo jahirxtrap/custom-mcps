@@ -43,7 +43,9 @@ in `old_string`, or already in the committed version of the file, is not Claude'
 left it answers with the lines, by number and kind, and the rule in one sentence; when nothing is, it
 says nothing and costs no context. Measured over 60 days of real sessions, 100 of 27,727 edits added
 comments, so the notice is rare by construction. It warns and does not block: the comment is removed
-by the next edit.
+by the next edit. A throwaway file gets no notice: one under the system's temp folder, or under any
+folder named `tmp` or `temp`, that git does not keep, because no repo holds it or because it is
+ignored. A repo that lives in a temp folder is checked like any other.
 
 What counts as a comment is syntax, not intent: a line or block starting with the family's marker
 (`#`, `//`, `/* */`, `<!-- -->`, `--`), minus what a tool reads. That covers linter and type-checker

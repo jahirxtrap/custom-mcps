@@ -1,8 +1,10 @@
 use std::cmp::Reverse;
-use std::process::{Command, Stdio};
+use std::io;
+use std::path::Path;
+use std::process::{Command, Output, Stdio};
 use std::sync::LazyLock;
 
-use compat::{PyText, round_to, splitlines};
+use compat::{PyText, file_name, round_to, splitlines};
 use fancy_regex::Regex;
 use indexmap::IndexMap;
 use serde_json::{Map, Value, json};
@@ -10,6 +12,8 @@ use serde_json::{Map, Value, json};
 const RECENT: usize = 10;
 const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 const NEW_FILE: (usize, usize) = (1, usize::MAX);
+const IGNORED: i32 = 0;
+const NOT_IGNORED: i32 = 1;
 
 static CONVENTIONAL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\A(feat|fix|chore|refactor|docs|test|perf|build|ci|style|revert)(\([^)]+\))?!?:").expect("pattern")
@@ -23,20 +27,35 @@ fn folder(path: &str) -> &str {
     if path.is_empty() { "." } else { path }
 }
 
-fn run(folder: &str, args: &[&str]) -> Result<String, String> {
-    let output = Command::new("git")
+fn call(folder: &Path, args: &[&str]) -> io::Result<Output> {
+    Command::new("git")
         .args([
             "--no-pager",
             "-c",
             "core.quotepath=off",
             "-c",
             "safe.bareRepository=explicit",
+            "-C",
         ])
-        .args(["-C", folder])
+        .arg(folder)
         .args(args)
         .stdin(Stdio::null())
         .output()
-        .map_err(|error| format!("git: {error}"))?;
+}
+
+pub fn keeps(path: &Path) -> bool {
+    let folder = path.parent().unwrap_or(Path::new("."));
+    let name = format!("./{}", file_name(path));
+    let answer = call(folder, &["check-ignore", "--quiet", "--", &name]).map(|output| output.status.code());
+    match answer {
+        Ok(Some(IGNORED)) => false,
+        Ok(Some(NOT_IGNORED)) => true,
+        _ => folder.ancestors().any(|dir| dir.join(".git").exists()),
+    }
+}
+
+fn run(folder: &str, args: &[&str]) -> Result<String, String> {
+    let output = call(Path::new(folder), args).map_err(|error| format!("git: {error}"))?;
     if !output.status.success() {
         return Err(format!(
             "git {}: {}",

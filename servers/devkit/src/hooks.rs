@@ -1,4 +1,6 @@
 use std::collections::HashSet;
+use std::env;
+use std::fs;
 use std::io::{self, Read};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -7,15 +9,33 @@ use compat::{PyText, file_name, read_text, splitlines, suffix};
 use serde_json::{Map, Value, json};
 
 use crate::comments::{families, review_text};
+use crate::git;
 use crate::guide::digest;
 
 const SHOWN: usize = 10;
 const HEAD: usize = 48;
 const TAIL: usize = 24;
 const EDIT_TOOLS: [&str; 3] = ["Edit", "Write", "MultiEdit"];
+const SCRATCH_FOLDERS: [&str; 2] = ["tmp", "temp"];
 
 pub fn print_digest() {
     println!("{}", digest());
+}
+
+fn scratch(path: &Path) -> bool {
+    let named = path.parent().is_some_and(|folder| {
+        folder.components().any(|part| {
+            let name = part.as_os_str().to_string_lossy().to_lowercase();
+            SCRATCH_FOLDERS.contains(&name.trim_start_matches('.'))
+        })
+    });
+    named
+        || fs::canonicalize(path)
+            .is_ok_and(|real| fs::canonicalize(env::temp_dir()).is_ok_and(|temp| real.starts_with(temp)))
+}
+
+fn disposable(path: &Path) -> bool {
+    scratch(path) && !git::keeps(path)
 }
 
 fn line_set(text: &str) -> HashSet<String> {
@@ -190,7 +210,7 @@ fn review(event: &Value) -> Option<String> {
     };
     let path = Path::new(&path_text);
     let extension = suffix(&file_name(path)).to_string();
-    if !EDIT_TOOLS.contains(&tool) || families(&extension).is_empty() || !path.is_file() {
+    if !EDIT_TOOLS.contains(&tool) || families(&extension).is_empty() || !path.is_file() || disposable(path) {
         return None;
     }
     let (old, new) = changed(tool, input);
@@ -222,5 +242,29 @@ pub fn comments_hook() {
     };
     if let Some(answer) = review(&event) {
         println!("{answer}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scratch_folders_are_known_by_their_whole_name() {
+        for path in [
+            "/tmp/assess/manual.py",
+            "/private/tmp/x.py",
+            "/home/me/.tmp/x.py",
+            "C:/Users/me/AppData/Local/Temp/x.py",
+        ] {
+            assert!(scratch(Path::new(path)), "{path}");
+        }
+        for path in [
+            "/home/me/app/template/x.py",
+            "/home/me/app/tmp.py",
+            "/home/me/tmpfiles/x.py",
+        ] {
+            assert!(!scratch(Path::new(path)), "{path}");
+        }
     }
 }

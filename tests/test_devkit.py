@@ -218,6 +218,7 @@ def test_post_tool_use_hook_warns_only_about_new_comments(rust_binary, tmp_path)
     handler = _hooks()["PostToolUse"][0]
     assert handler["matcher"] == "Edit|Write|MultiEdit"
     assert handler["hooks"][0]["args"] == [*LAUNCH, "hook", "comments"]
+    _repo(tmp_path)
     target = tmp_path / "app.py"
     target.write_text("# legacy note\nLIMIT = 10  # bytes\n", encoding="utf-8")
 
@@ -243,3 +244,21 @@ def test_post_tool_use_hook_warns_only_about_new_comments(rust_binary, tmp_path)
     hook = [str(rust_binary("devkit")), "hook", "comments"]
     broken = subprocess.run(hook, input="not json", capture_output=True, text=True)
     assert broken.returncode == 0 and broken.stdout == ""
+
+
+def test_post_tool_use_hook_skips_temporary_files_git_does_not_keep(rust_binary, tmp_path):
+    def warned(target):
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("# step one\nvalue = 1\n", encoding="utf-8")
+        payload = {"tool_name": "Write", "tool_input": {"file_path": str(target), "content": target.read_text()}}
+        done = _hook(rust_binary, "comments", payload)
+        assert done.returncode == 0
+        return bool(done.stdout)
+
+    assert not warned(tmp_path / "loose" / "script.py")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _repo(repo)
+    assert warned(repo / "app.py") and warned(repo / "tmp" / "script.py")
+    (repo / ".gitignore").write_text("tmp/\n", encoding="utf-8")
+    assert not warned(repo / "tmp" / "script.py") and warned(repo / "app.py")
