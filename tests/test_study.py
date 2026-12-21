@@ -121,8 +121,19 @@ def test_cite_writes_institutions_whole_and_names_unused_fields(study):
     report = study.call("cite", fields=json.dumps(fields))
     assert report["apa"] == "Ministry of Education. (2016). *Curriculum*. MoE."
     assert report["in_text"] == "(Ministry of Education, 2016)" and report["ignored"] == ["journal"]
-    assert "author = {{Ministry of Education}}" in report["bibtex"]
+    assert "author = {{Ministry of Education}}" in report["bibtex"] and report["warnings"] == []
     assert "unknown type 'poem'" in study.call("cite", fields=json.dumps({"type": "poem", "title": "T"}))
+
+
+def test_cite_speaks_the_locale_and_warns_about_names_without_a_comma(study):
+    fields = {"type": "report", "authors": ["Ministry of Education of Freedonia"], "title": "Survey",
+              "number": 7, "month": "Juli"}
+    english = study.call("cite", fields=json.dumps(fields))
+    assert english["apa"].startswith("Freedonia, M. O. E. O. (n.d.). *Survey* (Report No. 7).")
+    assert english["ignored"] == ["month"] and english["warnings"][0].startswith("'Ministry of Education")
+    german = study.call("cite", fields=json.dumps(fields), language="de")
+    assert "(o.\u00a0J.). *Survey* (Bericht Nr. 7)." in german["apa"] and german["ignored"] == []
+    assert "unknown language 'xx'" in study.result("cite", fields=json.dumps(fields), language="xx").content[0].text
 
 
 def _map(study, tmp_path: Path, spec: dict) -> tuple[bytes, str]:

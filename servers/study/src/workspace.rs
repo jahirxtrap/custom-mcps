@@ -20,7 +20,9 @@ use crate::assets::{
     MEMORY_PROFILE, PAPER_APA7_TYP, REQUIREMENTS, TOOLS_PATHS, TOOLS_README, VISUAL_GUIDE, WORKS_README,
     WORKSPACE_CLAUDE, WRITING_RULES,
 };
-use crate::cite::{Fields, bib_issues, bib_keys, bibtex_entry, bibtex_key, check, ignored, unique_key};
+use crate::cite::{
+    Fields, bib_issues, bib_keys, bibtex_entry, bibtex_key, check, ignored, language, unique_key, warnings,
+};
 use crate::normalize::{PAGE_BREAK, normalize_extracted};
 use crate::re::{captures, pattern};
 
@@ -209,7 +211,7 @@ fn field_text(data: &Fields, key: &str) -> String {
     data.get(key).map(py_str).unwrap_or_default()
 }
 
-pub fn reference_add(path: &str, area: &str, fields: Fields, file: &str) -> Result<Value, String> {
+pub fn reference_add(path: &str, area: &str, fields: Fields, file: &str, code: &str) -> Result<Value, String> {
     let root = PathBuf::from(path);
     let slug = slug(area);
     let base = root.join("areas").join(&slug);
@@ -223,12 +225,13 @@ pub fn reference_add(path: &str, area: &str, fields: Fields, file: &str) -> Resu
         String::new()
     };
     check(&fields)?;
+    let language = language(code)?;
     let mut data = fields;
     let given = py_strip(&field_text(&data, "key")).to_string();
     let taken: HashSet<String> = bib_keys(&existing).into_iter().collect();
     let key = unique_key(&if given.is_empty() { bibtex_key(&data) } else { given }, &taken);
     data.insert("key".into(), json!(key));
-    let entry = bibtex_entry(&data);
+    let entry = bibtex_entry(&data, &language);
     let prefix = if existing.is_empty() || existing.ends_with('\n') {
         ""
     } else {
@@ -274,7 +277,8 @@ pub fn reference_add(path: &str, area: &str, fields: Fields, file: &str) -> Resu
         "area": slug,
         "key": key,
         "bibtex": entry,
-        "ignored": ignored(&data),
+        "ignored": ignored(&data, &language),
+        "warnings": warnings(&data),
         "source_copied": source_copied,
         "markdown": markdown,
     }))

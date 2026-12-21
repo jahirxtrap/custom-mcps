@@ -306,6 +306,14 @@ Reference list (hanging indent, alphabetical by surname). Italics are marked wit
 - An institution as author is written whole, never inverted: Ministry of Health. (2020). In `cite`
   and `reference_add` give it in braces ("{Ministry of Health}") or as {"name": ..., "group": true};
   the .bib then holds it in double braces so no reader splits it into a first and a last name.
+  A name of three or more words with no comma comes back in `warnings`: write a person as
+  "Surname, Given" and an institution in braces.
+- `language` (a CSL locale code such as es, de or pt-BR) writes APA's fixed words in that language
+  (n.d., In, Ed., pp., Report No.) and reads its month names; pandoc and Typst do the same from the
+  document's `lang`.
+- A thesis's university goes in `institution`, as BibLaTeX defines it: pandoc prints it, Typst
+  prints only a `publisher`. For a Typst document add the university as `publisher` too; pandoc then
+  prints it twice.
 
 Rules: citation keys without spaces (surname2020). Don't cite what you can't verify. For automatic
 formatting use a reference manager, a .bib plus apa.csl with pandoc, or Typst, which reads the .bib

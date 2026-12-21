@@ -1,9 +1,13 @@
 use std::collections::HashSet;
+use std::ptr;
 use std::sync::LazyLock;
 use std::time::Duration;
 
 use compat::{py_str, py_strip, truthy};
 use fancy_regex::Regex;
+use hayagriva::archive::locales;
+use hayagriva::citationberg::taxonomy::{Kind as Genre, Locator, NameVariable, NumberVariable, OtherTerm, Term};
+use hayagriva::citationberg::{Locale, LocaleCode, TermForm};
 use serde_json::{Map, Value};
 use unicode_normalization::UnicodeNormalization;
 use web::net::{self, Failure};
@@ -49,22 +53,12 @@ const COMMON: &[&str] = &[
 ];
 const UNESCAPED: &[&str] = &["url", "doi"];
 const SPECIAL: &[char] = &['%', '&', '#'];
-const MONTHS: &[&str] = &[
-    "january",
-    "february",
-    "march",
-    "april",
-    "may",
-    "june",
-    "july",
-    "august",
-    "september",
-    "october",
-    "november",
-    "december",
+const BIB_MONTHS: [&str; 12] = [
+    "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
 ];
+const ENGLISH: &str = "en-US";
+const AMBIGUOUS_WORDS: usize = 3;
 const AUTHOR_SEPARATORS: &[&str] = &[";", " and ", "&"];
-const DEFAULT_DEGREE: &str = "Thesis";
 const DOI_TIMEOUT: Duration = Duration::from_secs(15);
 const BIBTEX: &str = "application/x-bibtex; charset=utf-8";
 
@@ -73,8 +67,80 @@ static ENTRY: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?sm)@(\w+)\s*\{\s*([
 static FIELD: LazyLock<Regex> = LazyLock::new(|| pattern(r#"(\w+)\s*=\s*(?:\{([^{}]*)\}|"([^"]*)"|(\w+))"#));
 static INITIAL_SPLIT: LazyLock<Regex> = LazyLock::new(|| pattern(r"[\s.]+"));
 static NOT_KEY: LazyLock<Regex> = LazyLock::new(|| pattern(r"[^a-z0-9]"));
+static LOCALES: LazyLock<Vec<Locale>> = LazyLock::new(locales);
 
 pub type Fields = Map<String, Value>;
+
+pub struct Language(Vec<&'static Locale>);
+
+impl Language {
+    fn english() -> Self {
+        Self(locale(ENGLISH).into_iter().collect())
+    }
+
+    fn word(&self, term: Term, form: TermForm, plural: bool) -> String {
+        self.0
+            .iter()
+            .flat_map(|locale| [form, TermForm::Long].map(|form| locale.term(term, form)))
+            .flatten()
+            .find_map(|found| if plural { found.multiple() } else { found.single() })
+            .unwrap_or_default()
+            .to_string()
+    }
+
+    fn label(&self, term: Term, form: TermForm, plural: bool) -> String {
+        let word = self.word(term, form, plural);
+        let mut chars = word.chars();
+        chars
+            .next()
+            .map_or_else(String::new, |first| first.to_uppercase().chain(chars).collect())
+    }
+
+    fn month(&self, text: &str) -> Option<usize> {
+        let name = |locale: &Locale, index: usize, form: TermForm| {
+            OtherTerm::month(index as u8)
+                .and_then(|term| locale.term(Term::Other(term), form))
+                .and_then(|found| found.single())
+                .map_or_else(String::new, |found| {
+                    found.to_lowercase().trim_end_matches('.').to_string()
+                })
+        };
+        self.0.iter().find_map(|locale| {
+            (0..BIB_MONTHS.len()).find(|index| {
+                let short = name(locale, *index, TermForm::Short);
+                let long = name(locale, *index, TermForm::Long);
+                (!short.is_empty() && short == text) || (text.chars().count() >= 3 && long.starts_with(text))
+            })
+        })
+    }
+}
+
+fn locale(code: &str) -> Option<&'static Locale> {
+    LOCALES.iter().find(|locale| {
+        locale
+            .lang
+            .as_ref()
+            .is_some_and(|lang| lang.0.eq_ignore_ascii_case(code))
+    })
+}
+
+pub fn language(code: &str) -> Result<Language, String> {
+    let wanted = match py_strip(code) {
+        "" => ENGLISH.to_string(),
+        given => given.replace('_', "-"),
+    };
+    let primary = LocaleCode(wanted.clone()).fallback().and_then(|code| locale(&code.0));
+    let found = locale(&wanted)
+        .or(primary)
+        .ok_or_else(|| format!("unknown language '{wanted}'; use a CSL locale code such as en, es, de, fr or pt-BR"))?;
+    let mut chain = vec![found];
+    for next in [primary, locale(ENGLISH)].into_iter().flatten() {
+        if !chain.iter().any(|known| ptr::eq(*known, next)) {
+            chain.push(next);
+        }
+    }
+    Ok(Language(chain))
+}
 
 struct Kind {
     name: &'static str,
@@ -118,16 +184,38 @@ pub fn check(fields: &Fields) -> Result<(), String> {
     kind(fields).map(|_| ())
 }
 
-pub fn ignored(fields: &Fields) -> Vec<String> {
+pub fn ignored(fields: &Fields, language: &Language) -> Vec<String> {
     let used = kind(fields).map_or(&[][..], |kind| kind.fields);
     fields
         .iter()
         .filter(|(name, value)| {
             let known = COMMON.contains(&name.as_str()) || used.contains(&name.as_str());
-            let bad_month = name.as_str() == "month" && truthy(value) && bib_month(value).is_empty();
+            let bad_month = name.as_str() == "month" && truthy(value) && bib_month(value, language).is_empty();
             !known || bad_month
         })
         .map(|(name, _)| name.clone())
+        .collect()
+}
+
+fn ambiguous(name: &str) -> bool {
+    !name.contains(',') && compat::py_split(name).len() >= AMBIGUOUS_WORDS
+}
+
+fn ambiguity(name: &str) -> String {
+    format!(
+        "'{name}' has no comma, so it reads as given names and one surname; write 'Surname, Given' \
+        for a person or put an institution in braces"
+    )
+}
+
+pub fn warnings(fields: &Fields) -> Vec<String> {
+    ["authors", "editors"]
+        .iter()
+        .flat_map(|key| names(fields.get(*key)))
+        .filter_map(|name| match name {
+            Name::Person(person) if ambiguous(&person) => Some(ambiguity(&person)),
+            _ => None,
+        })
         .collect()
 }
 
@@ -324,19 +412,27 @@ pub fn bibtex_key(fields: &Fields) -> String {
     if key.is_empty() { "ref".into() } else { key }
 }
 
-fn year(fields: &Fields) -> String {
-    let year = stripped(fields, "year", "n.d.");
-    if year.is_empty() { "n.d.".to_string() } else { year }
+fn year(fields: &Fields, language: &Language) -> String {
+    let year = stripped(fields, "year", "");
+    if year.is_empty() {
+        language.word(Term::Other(OtherTerm::NoDate), TermForm::Short, false)
+    } else {
+        year
+    }
 }
 
-pub fn in_text_citation(fields: &Fields) -> String {
+pub fn in_text_citation(fields: &Fields, language: &Language) -> String {
     let authors: Vec<String> = names(fields.get("authors")).iter().map(surname).collect();
-    let year = year(fields);
+    let year = year(fields, language);
     let names = match authors.len() {
-        0 => return format!("(Anonymous, {year})"),
+        0 => language.label(Term::Other(OtherTerm::Anonymous), TermForm::Long, false),
         1 => authors[0].clone(),
         2 => format!("{} & {}", authors[0], authors[1]),
-        _ => format!("{} et al.", authors[0]),
+        _ => format!(
+            "{} {}",
+            authors[0],
+            language.word(Term::Other(OtherTerm::EtAl), TermForm::Long, false)
+        ),
     };
     format!("({names}, {year})")
 }
@@ -383,9 +479,9 @@ fn link(fields: &Fields) -> String {
     }
 }
 
-fn head(fields: &Fields) -> String {
+fn head(fields: &Fields, language: &Language) -> String {
     let authors = join_authors(&names(fields.get("authors")));
-    let year = year(fields);
+    let year = year(fields, language);
     if authors.is_empty() {
         format!("({year}).")
     } else {
@@ -401,7 +497,7 @@ fn parenthesized(label: &str, value: &str) -> String {
     }
 }
 
-pub fn format_citation(fields: &Fields) -> String {
+pub fn format_citation(fields: &Fields, language: &Language) -> String {
     let Ok(kind) = kind(fields) else {
         return String::new();
     };
@@ -414,13 +510,23 @@ pub fn format_citation(fields: &Fields) -> String {
         ]),
         "chapter" => {
             let editors = names(fields.get("editors"));
-            let editor_part = match editors.len() {
-                0 => String::new(),
-                1 => format!("In {} (Ed.),", join_editors(&editors)),
-                _ => format!("In {} (Eds.),", join_editors(&editors)),
+            let editor_part = if editors.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    "{} {} ({}),",
+                    language.label(Term::Other(OtherTerm::In), TermForm::Long, false),
+                    join_editors(&editors),
+                    language.label(
+                        Term::NameVariable(NameVariable::Editor),
+                        TermForm::Short,
+                        editors.len() > 1
+                    )
+                )
             };
             let container = first(fields, &["container", "booktitle"]);
-            let pages = parenthesized("pp. ", &stripped(fields, "pages", ""));
+            let pages_label = language.word(Term::Locator(Locator::Page), TermForm::Short, true);
+            let pages = parenthesized(&format!("{pages_label} "), &stripped(fields, "pages", ""));
             let book = match (container.is_empty(), pages.is_empty()) {
                 (true, true) => String::new(),
                 (true, false) => format!("{}.", pages.trim_start()),
@@ -431,7 +537,7 @@ pub fn format_citation(fields: &Fields) -> String {
         "thesis" => {
             let degree = first(fields, &["degree"]);
             let degree = if degree.is_empty() {
-                DEFAULT_DEGREE.to_string()
+                language.label(Term::Kind(Genre::Thesis), TermForm::Long, false)
             } else {
                 degree
             };
@@ -442,10 +548,17 @@ pub fn format_citation(fields: &Fields) -> String {
                 format!("*{title}* [{label}].")
             }
         }
-        "report" => join(&[
-            italic(&title, &parenthesized("Report No. ", &stripped(fields, "number", ""))),
-            closed(&first(fields, &["institution", "publisher"])),
-        ]),
+        "report" => {
+            let label = format!(
+                "{} {} ",
+                language.label(Term::Kind(Genre::Report), TermForm::Long, false),
+                language.label(Term::NumberVariable(NumberVariable::Number), TermForm::Short, false)
+            );
+            join(&[
+                italic(&title, &parenthesized(&label, &stripped(fields, "number", ""))),
+                closed(&first(fields, &["institution", "publisher"])),
+            ])
+        }
         "web" => join(&[italic(&title, ""), closed(&first(fields, &["site", "publisher"]))]),
         _ => {
             let journal = first(fields, &["journal", "container"]);
@@ -476,7 +589,7 @@ pub fn format_citation(fields: &Fields) -> String {
             ])
         }
     };
-    join(&[head(fields), body, link(fields)])
+    join(&[head(fields, language), body, link(fields)])
 }
 
 fn bib_escape(value: &str) -> String {
@@ -503,7 +616,7 @@ fn bib_names(names: &[Name]) -> String {
     names.iter().map(bib_name).collect::<Vec<_>>().join(" and ")
 }
 
-fn bib_rows(fields: &Fields, kind: &Kind) -> Vec<(&'static str, String)> {
+fn bib_rows(fields: &Fields, kind: &Kind, language: &Language) -> Vec<(&'static str, String)> {
     let mut rows: Vec<(&'static str, String)> = Vec::new();
     let mut push = |name: &'static str, value: String| {
         if !value.is_empty() {
@@ -518,7 +631,7 @@ fn bib_rows(fields: &Fields, kind: &Kind) -> Vec<(&'static str, String)> {
         push("year", year);
         push(
             "month",
-            bib_month(fields.get("month").unwrap_or(&Value::String(String::new()))),
+            bib_month(fields.get("month").unwrap_or(&Value::String(String::new())), language),
         );
     }
     match kind.name {
@@ -559,11 +672,11 @@ fn bib_rows(fields: &Fields, kind: &Kind) -> Vec<(&'static str, String)> {
     rows
 }
 
-pub fn bibtex_entry(fields: &Fields) -> String {
+pub fn bibtex_entry(fields: &Fields, language: &Language) -> String {
     let kind = kind(fields).unwrap_or(&KINDS[KINDS.len() - 1]);
     let key = stripped(fields, "key", "");
     let key = if key.is_empty() { bibtex_key(fields) } else { key };
-    let lines = bib_rows(fields, kind)
+    let lines = bib_rows(fields, kind, language)
         .iter()
         .map(|(name, value)| {
             let value = if UNESCAPED.contains(name) {
@@ -595,20 +708,21 @@ pub fn doi_to_bibtex(doi: &str) -> Result<String, String> {
     Ok(py_strip(&String::from_utf8_lossy(&bytes)).to_string())
 }
 
-pub fn bib_month(value: &Value) -> String {
+pub fn bib_month(value: &Value, language: &Language) -> String {
     let raw = if truthy(value) { py_str(value) } else { String::new() };
     let lowered = py_strip(&raw).to_lowercase();
     let text = lowered.trim_end_matches('.');
-    if !text.is_empty() && text.chars().all(|ch| ch.is_ascii_digit()) {
-        return match text.parse::<usize>() {
-            Ok(number) if (1..=12).contains(&number) => MONTHS[number - 1][..3].to_string(),
-            _ => String::new(),
-        };
-    }
-    MONTHS
-        .iter()
-        .find(|name| text.chars().count() >= 3 && name.starts_with(text))
-        .map_or_else(String::new, |name| name[..3].to_string())
+    let index = if !text.is_empty() && text.chars().all(|ch| ch.is_ascii_digit()) {
+        text.parse::<usize>()
+            .ok()
+            .filter(|number| (1..=BIB_MONTHS.len()).contains(number))
+            .map(|number| number - 1)
+    } else if text.is_empty() {
+        None
+    } else {
+        language.month(text)
+    };
+    index.map_or_else(String::new, |index| BIB_MONTHS[index].to_string())
 }
 
 pub fn bib_keys(text: &str) -> Vec<String> {
@@ -637,6 +751,7 @@ pub fn unique_key(key: &str, taken: &HashSet<String>) -> String {
 }
 
 pub fn bib_issues(text: &str) -> Vec<String> {
+    let english = Language::english();
     let mut issues = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
     for entry in captures(&ENTRY, text) {
@@ -653,8 +768,14 @@ pub fn bib_issues(text: &str) -> Vec<String> {
             if name == "year" && !hit(&YEAR, value) {
                 issues.push(format!("{key}: year '{value}' is not a four-digit year"));
             }
-            if name == "month" && bib_month(&Value::String(value.to_string())).is_empty() {
+            if name == "month" && bib_month(&Value::String(value.to_string()), &english).is_empty() {
                 issues.push(format!("{key}: month '{value}' is not a month number or name"));
+            }
+            if name == "author" || name == "editor" {
+                let people = value.split(" and ").map(py_strip);
+                for person in people.filter(|person| unbraced(person).is_none() && ambiguous(person)) {
+                    issues.push(format!("{key}: {name} {}", ambiguity(person)));
+                }
             }
         }
     }
@@ -671,24 +792,44 @@ mod tests {
         value.as_object().cloned().expect("fields")
     }
 
+    fn english() -> Language {
+        language("").expect("english")
+    }
+
+    fn apa(fields: &Fields) -> String {
+        format_citation(fields, &english())
+    }
+
+    fn in_text(fields: &Fields) -> String {
+        in_text_citation(fields, &english())
+    }
+
+    fn bib(fields: &Fields) -> String {
+        bibtex_entry(fields, &english())
+    }
+
     #[test]
     fn formats_articles_books_and_keys() {
         let article = fields(json!({
             "type": "article", "authors": ["Smith, John", "Lee, Ana"], "year": 2020, "title": "On something",
             "journal": "Journal of Things", "volume": 3, "issue": 2, "pages": "10-20", "doi": "10.1/x",
         }));
-        let apa = format_citation(&article);
-        assert!(apa.contains("Smith, J.") && apa.contains("(2020)") && apa.contains("https://doi.org/10.1/x"));
-        assert_eq!(in_text_citation(&article), "(Smith & Lee, 2020)");
+        let reference = apa(&article);
+        assert!(
+            reference.contains("Smith, J.")
+                && reference.contains("(2020)")
+                && reference.contains("https://doi.org/10.1/x")
+        );
+        assert_eq!(in_text(&article), "(Smith & Lee, 2020)");
         let book = fields(
             json!({"type": "book", "authors": ["Doe, Jane"], "year": 2019, "title": "A Book", "publisher": "Press"}),
         );
-        assert_eq!(format_citation(&book), "Doe, J. (2019). *A Book*. Press.");
+        assert_eq!(apa(&book), "Doe, J. (2019). *A Book*. Press.");
         let accented = fields(
             json!({"type": "article", "authors": ["Lefèvre, Jane"], "year": 2021, "title": "Thing", "journal": "Rev"}),
         );
         assert_eq!(bibtex_key(&accented), "lefevre2021");
-        let entry = bibtex_entry(&accented);
+        let entry = bib(&accented);
         assert!(entry.starts_with("@article{lefevre2021,") && entry.contains("author = {Lefèvre, Jane}"));
     }
 
@@ -704,27 +845,27 @@ mod tests {
                 json!({"type": "book", "authors": authors, "year": 2016, "title": "Curriculum",
                 "publisher": "MoE"}),
             );
-            assert_eq!(format_citation(&book), expected);
-            assert_eq!(in_text_citation(&book), "(Ministry of Education of Freedonia, 2016)");
+            assert_eq!(apa(&book), expected);
+            assert_eq!(in_text(&book), "(Ministry of Education of Freedonia, 2016)");
             assert_eq!(bibtex_key(&book), "ministry2016");
-            assert!(bibtex_entry(&book).contains("author = {{Ministry of Education of Freedonia}}"));
+            assert!(bib(&book).contains("author = {{Ministry of Education of Freedonia}}"));
         }
         let mixed = fields(
             json!({"type": "web", "authors": "Doe, Jane; {Food and Agriculture Organization}",
             "year": 2020, "title": "Data"}),
         );
-        assert!(format_citation(&mixed).starts_with("Doe, J., & Food and Agriculture Organization. (2020)."));
+        assert!(apa(&mixed).starts_with("Doe, J., & Food and Agriculture Organization. (2020)."));
     }
 
     #[test]
     fn punctuation_follows_apa() {
         let question = fields(json!({"type": "article", "authors": ["Doe, Jane"], "year": 2020,
             "title": "What to teach?", "journal": "Journal"}));
-        assert_eq!(format_citation(&question), "Doe, J. (2020). What to teach? *Journal*.");
+        assert_eq!(apa(&question), "Doe, J. (2020). What to teach? *Journal*.");
         let single = fields(json!({"type": "book", "authors": ["UNICEF"], "title": "Play"}));
-        assert_eq!(format_citation(&single), "UNICEF. (n.d.). *Play*.");
+        assert_eq!(apa(&single), "UNICEF. (n.d.). *Play*.");
         let untitled = fields(json!({"type": "book", "authors": ["Doe, Jane"], "year": 2020}));
-        assert!(!format_citation(&untitled).contains("**"));
+        assert!(!apa(&untitled).contains("**"));
     }
 
     #[test]
@@ -734,15 +875,15 @@ mod tests {
             "container": "Book", "editors": ["Roe, Mary", "Paul Poe"], "pages": "1-9", "publisher": "Press"}),
         );
         assert_eq!(
-            format_citation(&chapter),
+            apa(&chapter),
             "Doe, J. (2020). Chapter. In M. Roe & P. Poe (Eds.), *Book* (pp. 1-9). Press."
         );
-        let entry = bibtex_entry(&chapter);
+        let entry = bib(&chapter);
         assert!(entry.starts_with("@incollection{doe2020,"));
         assert!(entry.contains("booktitle = {Book}") && entry.contains("editor = {Roe, Mary and Paul Poe}"));
         assert!(!entry.contains("journal"));
         let one = fields(json!({"type": "chapter", "title": "C", "container": "B", "editors": "Roe, Mary"}));
-        assert!(format_citation(&one).contains("In M. Roe (Ed.), *B*."));
+        assert!(apa(&one).contains("In M. Roe (Ed.), *B*."));
     }
 
     #[test]
@@ -752,29 +893,26 @@ mod tests {
             "degree": "Doctoral dissertation", "institution": "University"}),
         );
         assert_eq!(
-            format_citation(&thesis),
+            apa(&thesis),
             "Doe, J. (2026). *Thesis* [Doctoral dissertation, University]."
         );
-        let entry = bibtex_entry(&thesis);
+        let entry = bib(&thesis);
         assert!(entry.starts_with("@thesis{doe2026,") && entry.contains("type = {Doctoral dissertation}"));
         let plain = fields(json!({"type": "thesis", "title": "T", "publisher": "University"}));
-        assert!(format_citation(&plain).contains("*T* [Thesis, University]."));
+        assert!(apa(&plain).contains("*T* [Thesis, University]."));
         let report = fields(
             json!({"type": "report", "authors": ["{Agency}"], "year": 2024, "title": "Survey",
             "number": 7, "publisher": "Agency"}),
         );
-        assert_eq!(
-            format_citation(&report),
-            "Agency. (2024). *Survey* (Report No. 7). Agency."
-        );
-        assert!(bibtex_entry(&report).contains("number = {7},\n  institution = {Agency}"));
+        assert_eq!(apa(&report), "Agency. (2024). *Survey* (Report No. 7). Agency.");
+        assert!(bib(&report).contains("number = {7},\n  institution = {Agency}"));
         let online = fields(json!({"type": "online", "title": "Page", "site": "Site"}));
-        assert!(bibtex_entry(&online).starts_with("@misc{"));
+        assert!(bib(&online).starts_with("@misc{"));
     }
 
     #[test]
     fn special_characters_are_escaped_outside_links() {
-        let entry = bibtex_entry(&fields(
+        let entry = bib(&fields(
             json!({"type": "web", "title": "Undated & symbols 100% {odd} #1",
             "publisher": "Already 50\\% off", "url": "https://example.org/a%20b#c"}),
         ));
@@ -790,25 +928,81 @@ mod tests {
             json!({"type": "article", "title": "T", "journal": "J", "volume": 4, "number": 3,
             "month": "juillet", "headers": 1, "edition": "2"}),
         );
-        assert_eq!(ignored(&article), ["month", "headers", "edition"]);
-        assert!(bibtex_entry(&article).contains("number = {3}"));
+        assert_eq!(ignored(&article, &english()), ["month", "headers", "edition"]);
+        assert!(bib(&article).contains("number = {3}"));
     }
 
     #[test]
     fn writes_only_years_and_months_a_strict_reader_accepts() {
-        let dated = bibtex_entry(&fields(
+        let dated = bib(&fields(
             json!({"type": "web", "authors": ["Doe, Jane"], "year": 2024, "month": "March", "title": "T"}),
         ));
         assert!(dated.contains("  year = {2024},\n  month = {mar}"));
-        let undated = bibtex_entry(&fields(
+        let undated = bib(&fields(
             json!({"type": "web", "authors": ["Doe, Jane"], "year": "n.d.", "month": "3", "title": "T"}),
         ));
         assert!(!undated.contains("year") && !undated.contains("month"));
+        let month = |value: Value| bib_month(&value, &english());
         assert_eq!(
-            (bib_month(&json!("12")), bib_month(&json!("Sept."))),
+            (month(json!("12")), month(json!("Sept."))),
             ("dec".to_string(), "sep".to_string())
         );
-        assert!(bib_month(&json!("13")).is_empty() && bib_month(&json!("ma")).is_empty());
+        assert!(month(json!("13")).is_empty() && month(json!("ma")).is_empty());
+    }
+
+    #[test]
+    fn the_language_comes_from_the_csl_locales() {
+        let german = language("de").expect("german");
+        let report = fields(json!({"type": "report", "authors": ["{Agency}"], "title": "Survey", "number": 7}));
+        let chapter = fields(
+            json!({"type": "chapter", "authors": ["Doe, Jane"], "year": 2020, "title": "C",
+            "container": "B", "editors": ["Roe, Mary", "Poe, Paul"], "pages": "1-9"}),
+        );
+        let thesis = fields(json!({"type": "thesis", "title": "T", "institution": "University"}));
+        assert_eq!(
+            format_citation(&report, &german),
+            "Agency. (o.\u{a0}J.). *Survey* (Bericht Nr. 7)."
+        );
+        assert_eq!(
+            format_citation(&chapter, &german),
+            "Doe, J. (2020). C. In M. Roe & P. Poe (Hrsg.), *B* (S. 1-9)."
+        );
+        assert_eq!(
+            format_citation(&thesis, &german),
+            "(o.\u{a0}J.). *T* [Abschlussarbeit, University]."
+        );
+        assert_eq!(
+            in_text_citation(&fields(json!({"title": "T"})), &german),
+            "(Ohne Autor, o.\u{a0}J.)"
+        );
+        let months = ["Juli", "Jul.", "Dezember", "Mär", "July", "13"].map(|month| bib_month(&json!(month), &german));
+        assert_eq!(months, ["jul", "jul", "dec", "mar", "jul", ""]);
+        let dated = fields(json!({"type": "web", "year": 2024, "month": "Juli", "title": "T"}));
+        assert!(ignored(&dated, &english()) == ["month"] && ignored(&dated, &german).is_empty());
+        assert!(bibtex_entry(&dated, &german).contains("month = {jul}"));
+        assert!(language("de_AT").is_ok() && language("pt-BR").is_ok());
+        assert!(language("xx-nowhere").is_err_and(|error| error.contains("unknown language 'xx-nowhere'")));
+    }
+
+    #[test]
+    fn names_without_a_comma_and_three_words_are_flagged() {
+        let book = fields(
+            json!({"type": "chapter", "authors": ["Ministry of Education of Freedonia", "Jane Doe",
+            "{Agency of Things}", "Doe, Jane Mary"], "editors": "Mary Ann Roe", "title": "T"}),
+        );
+        let flagged = warnings(&book);
+        assert_eq!(flagged.len(), 2);
+        assert!(flagged[0].starts_with("'Ministry of Education of Freedonia' has no comma"));
+        assert!(flagged[1].starts_with("'Mary Ann Roe' has no comma"));
+        let text = "@book{a2020,\n  author = {Ministry of Education of Freedonia and Doe, Jane},\n\
+            editor = \"{Agency of Things} and Jane Doe\"\n}\n";
+        assert_eq!(
+            bib_issues(text),
+            [format!(
+                "a2020: author {}",
+                ambiguity("Ministry of Education of Freedonia")
+            )]
+        );
     }
 
     #[test]

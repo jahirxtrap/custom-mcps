@@ -90,6 +90,8 @@ struct CiteArgs {
     fields: String,
     #[serde(default)]
     doi: String,
+    #[serde(default)]
+    language: String,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -124,6 +126,8 @@ struct ReferenceArgs {
     fields: String,
     #[serde(default)]
     file: String,
+    #[serde(default)]
+    language: String,
 }
 
 fn enabled() -> bool {
@@ -178,7 +182,7 @@ fn render_document(spec: &str, out_dir: &str) -> Result<Value, String> {
     )
 }
 
-fn cite(fields: &str, doi: &str) -> Result<Value, String> {
+fn cite(fields: &str, doi: &str, language: &str) -> Result<Value, String> {
     if !doi.is_empty() {
         return Ok(match cite::doi_to_bibtex(doi) {
             Ok(bibtex) => json!({"doi": doi, "bibtex": bibtex}),
@@ -190,11 +194,13 @@ fn cite(fields: &str, doi: &str) -> Result<Value, String> {
     }
     let data = compat::json_dict(fields)?;
     cite::check(&data)?;
+    let language = cite::language(language)?;
     Ok(json!({
-        "apa": cite::format_citation(&data),
-        "in_text": cite::in_text_citation(&data),
-        "bibtex": cite::bibtex_entry(&data),
-        "ignored": cite::ignored(&data),
+        "apa": cite::format_citation(&data, &language),
+        "in_text": cite::in_text_citation(&data, &language),
+        "bibtex": cite::bibtex_entry(&data, &language),
+        "ignored": cite::ignored(&data, &language),
+        "warnings": cite::warnings(&data),
     }))
 }
 
@@ -338,10 +344,13 @@ impl Study {
         type/authors/year/title/journal/volume/issue/pages/publisher/editors/edition/degree/institution/\n\
         doi/url): return the APA 7 reference, the in-text citation, a BibTeX entry and 'ignored', the\n\
         fields the type does not use. type = article/book/chapter/thesis/report/web (online). An author\n\
-        in braces, or {\"name\": ..., \"group\": true}, is an institution and is written whole."
+        in braces, or {\"name\": ..., \"group\": true}, is an institution and is written whole; 'warnings'\n\
+        names each author or editor of three or more words with no comma, which reads as a person.\n\
+        'language' is a CSL locale code (en, es, de, fr, pt-BR...; English by default): it sets APA's\n\
+        fixed words (n.d., In, Ed., pp., Report No.) and the month names 'month' may use."
     )]
     fn cite(&self, Parameters(args): Parameters<CiteArgs>) -> CallToolResult {
-        reply(cite(&args.fields, &args.doi))
+        reply(cite(&args.fields, &args.doi, &args.language))
     }
 
     #[tool(
@@ -386,19 +395,21 @@ impl Study {
         description = "Register a reference in an area's library: append a BibTeX entry and an index row, copy the\n\
         original into library/sources, and convert it to readable Markdown in library/md (txt/md by copy;\n\
         pdf read by pdfium; docx/odt/rtf/html/epub/tex via pandoc, if on PATH). 'fields' is JSON\n\
-        (type/authors/year/title/..., as in cite); 'file' is an optional path to the source document."
+        (type/authors/year/title/..., as in cite, with its 'language', 'ignored' and 'warnings'); 'file'\n\
+        is an optional path to the source document."
     )]
     fn reference_add(&self, Parameters(args): Parameters<ReferenceArgs>) -> CallToolResult {
         reply(
             compat::json_dict(&args.fields)
-                .and_then(|data| workspace::reference_add(&args.path, &args.area, data, &args.file)),
+                .and_then(|data| workspace::reference_add(&args.path, &args.area, data, &args.file, &args.language)),
         )
     }
 
     #[tool(
         description = "Summarize a study workspace: per area its references, sources, works, scripts, deliverables\n\
         and the .bib entries a strict BibLaTeX reader (Typst, biber) refuses (bib_issues: a repeated\n\
-        key, a year that is not four digits, an unreadable month); at the root its templates, shared\n\
+        key, a year that is not four digits, an unreadable month, an author or editor of three or more\n\
+        words with no comma and no braces); at the root its templates, shared\n\
         tools and work files by status."
     )]
     fn workspace_status(&self, Parameters(args): Parameters<PathArgs>) -> CallToolResult {
