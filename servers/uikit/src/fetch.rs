@@ -20,8 +20,9 @@ const TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_REDIRECTIONS: usize = 10;
 const MAX_REPEATS: usize = 4;
 const REDIRECTS: [u16; 5] = [301, 302, 303, 307, 308];
-const PUBLIC_V4: (Ipv4Addr, u8) = (Ipv4Addr::new(100, 64, 0, 0), 10);
-const PRIVATE_V4: [(Ipv4Addr, u8); 14] = [
+const PRIVATE_V4: &[(Ipv4Addr, u8)] = &[
+    (Ipv4Addr::new(100, 64, 0, 0), 10),
+    (Ipv4Addr::new(224, 0, 0, 0), 4),
     (Ipv4Addr::new(0, 0, 0, 0), 8),
     (Ipv4Addr::new(10, 0, 0, 0), 8),
     (Ipv4Addr::new(127, 0, 0, 0), 8),
@@ -37,11 +38,20 @@ const PRIVATE_V4: [(Ipv4Addr, u8); 14] = [
     (Ipv4Addr::new(240, 0, 0, 0), 4),
     (Ipv4Addr::new(255, 255, 255, 255), 32),
 ];
-const PRIVATE_V6: [(Ipv6Addr, u8); 10] = [
+const EMBEDS_V4: &[(Ipv6Addr, u8)] = &[
+    (Ipv6Addr::new(0, 0, 0, 0, 0, 0xffff, 0, 0), 96),
+    (Ipv6Addr::new(0x64, 0xff9b, 0, 0, 0, 0, 0, 0), 96),
+    (Ipv6Addr::new(0, 0, 0, 0, 0, 0, 0, 0), 96),
+];
+const PRIVATE_V6: &[(Ipv6Addr, u8)] = &[
     (Ipv6Addr::new(0, 0, 0, 0, 0, 0, 0, 1), 128),
     (Ipv6Addr::new(0, 0, 0, 0, 0, 0, 0, 0), 128),
-    (Ipv6Addr::new(0, 0, 0, 0, 0, 0xffff, 0, 0), 96),
+    (Ipv6Addr::new(0x64, 0xff9b, 1, 0, 0, 0, 0, 0), 48),
     (Ipv6Addr::new(0x100, 0, 0, 0, 0, 0, 0, 0), 64),
+    (Ipv6Addr::new(0x2002, 0, 0, 0, 0, 0, 0, 0), 16),
+    (Ipv6Addr::new(0x3fff, 0, 0, 0, 0, 0, 0, 0), 20),
+    (Ipv6Addr::new(0xfec0, 0, 0, 0, 0, 0, 0, 0), 10),
+    (Ipv6Addr::new(0xff00, 0, 0, 0, 0, 0, 0, 0), 8),
     (Ipv6Addr::new(0x2001, 0, 0, 0, 0, 0, 0, 0), 23),
     (Ipv6Addr::new(0x2001, 2, 0, 0, 0, 0, 0, 0), 48),
     (Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 0), 32),
@@ -76,17 +86,20 @@ fn within_v6(address: Ipv6Addr, (network, bits): (Ipv6Addr, u8)) -> bool {
     u128::from(address) & mask == u128::from(network) & mask
 }
 
-fn private_v4(address: Ipv4Addr) -> bool {
-    PRIVATE_V4.iter().any(|network| within_v4(address, *network))
+fn global_v4(address: Ipv4Addr) -> bool {
+    !PRIVATE_V4.iter().any(|network| within_v4(address, *network))
 }
 
 pub fn is_global(address: IpAddr) -> bool {
     match address {
-        IpAddr::V4(v4) => !within_v4(v4, PUBLIC_V4) && !private_v4(v4),
-        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
-            Some(v4) => !private_v4(v4),
-            None => !PRIVATE_V6.iter().any(|network| within_v6(v6, *network)),
-        },
+        IpAddr::V4(v4) => global_v4(v4),
+        IpAddr::V6(v6) => {
+            if PRIVATE_V6.iter().any(|network| within_v6(v6, *network)) {
+                return false;
+            }
+            let embedded = EMBEDS_V4.iter().any(|network| within_v6(v6, *network));
+            !embedded || global_v4(Ipv4Addr::from(u128::from(v6) as u32))
+        }
     }
 }
 
@@ -95,16 +108,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn public_means_what_ipaddress_is_global_means() {
+    fn only_public_unicast_addresses_pass() {
         for private in [
             "10.0.0.5",
             "127.0.0.1",
             "100.64.1.1",
             "192.168.1.1",
             "169.254.0.1",
+            "224.0.0.1",
             "::1",
             "fe80::1",
             "fd00::1",
+            "ff02::1",
+            "::ffff:100.64.0.1",
+            "::ffff:10.0.0.1",
+            "64:ff9b::a00:1",
+            "64:ff9b:1::1",
+            "::a00:1",
+            "2002:808:808::1",
+            "3fff::1",
         ] {
             assert!(!is_global(private.parse().expect("address")), "{private}");
         }
@@ -113,7 +135,7 @@ mod tests {
             "1.1.1.1",
             "2606:4700::1111",
             "::ffff:8.8.8.8",
-            "::ffff:100.64.0.1",
+            "64:ff9b::808:808",
         ] {
             assert!(is_global(public.parse().expect("address")), "{public}");
         }
