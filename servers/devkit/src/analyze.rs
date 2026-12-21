@@ -1,5 +1,5 @@
 use std::cmp::Reverse;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -50,7 +50,16 @@ pub const SKIP_DIRS: [&str; 37] = [
     "venv",
 ];
 const VENDORED_PATHS: [&str; 3] = ["components/ui/", "components/rnr/", "src/generated/"];
-const CODE_EXT: [&str; 9] = [".java", ".kt", ".kts", ".ts", ".tsx", ".js", ".jsx", ".gd", ".py"];
+const CODE_EXT: [&str; 19] = [
+    ".java", ".kt", ".kts", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".svelte", ".vue", ".gd", ".py", ".rs",
+    ".go", ".cs", ".dart", ".swift", ".scala",
+];
+const STYLE_EXT: [&str; 7] = [".css", ".scss", ".sass", ".less", ".html", ".svelte", ".vue"];
+const HASH_COMMENT_EXT: [&str; 7] = [".py", ".gd", ".sh", ".rb", ".yml", ".yaml", ".toml"];
+const SCRIPT_IMPORT_EXT: [&str; 8] = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".svelte", ".vue"];
+const NOT_BEFORE_COLOR: [char; 6] = ['.', '&', '$', '@', '_', '/'];
+const MEMBER_MODIFIERS: [&str; 6] = ["static", "readonly", "accessor", "get", "set", "async"];
+const RUST_TESTS: &str = "#[cfg(test)]";
 const DEFAULT_ALLOW: [&str; 7] = [
     "themes.",
     "theme.",
@@ -108,8 +117,18 @@ fn pattern(source: &str) -> Regex {
     Regex::new(source).expect("static pattern")
 }
 
-static COLOR_LITERAL: LazyLock<Regex> = LazyLock::new(|| pattern(r"Color\(\s*0x[0-9a-fA-F]{6,8}|\b0x[0-9a-fA-F]{8}\b"));
+static COLOR_LITERAL: LazyLock<Regex> = LazyLock::new(|| pattern(r"Color\(\s*0x[0-9a-fA-F]{6,8}"));
+static ARGB: LazyLock<Regex> = LazyLock::new(|| pattern(r"\b0x[0-9a-fA-F]{8}\b"));
+static COLOR_CONTEXT: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"(?i)colou?r|tint|argb|rgba?\b|fill|stroke|background|paint|shade"));
 static HEX: LazyLock<Regex> = LazyLock::new(|| pattern(r"#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b"));
+static EXERCISE: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(
+        r"(?i)(?:^|[\\/_.-])(?:tests?|specs?|fixtures?|seeds?|seeder|seeding|smoke|mocks?|stubs?|e2e)(?:$|[\\/_.-])",
+    )
+});
+static LINK_BEFORE: LazyLock<Regex> = LazyLock::new(|| pattern(r#"(?:\b(?:href|to)\s*=\s*["'{]?|url\(\s*["']?)\z"#));
+static CUSTOM_PROPERTY: LazyLock<Regex> = LazyLock::new(|| pattern(r"\A\s*--[\w-]+\s*:"));
 static SIZE: LazyLock<Regex> = LazyLock::new(|| pattern(r#"["'\[]\s*\d+(?:\.\d+)?(?:px|rem)\b"#));
 static TAILWIND: LazyLock<Regex> = LazyLock::new(|| {
     pattern(
@@ -197,7 +216,8 @@ pub fn tree(path: &str) -> Vec<Entry> {
         .collect()
 }
 
-pub fn code_lines(text: &str) -> Vec<(usize, &str)> {
+pub fn code_lines<'a>(text: &'a str, suffix: &str) -> Vec<(usize, &'a str)> {
+    let hash_comments = HASH_COMMENT_EXT.contains(&suffix);
     let mut inside: Option<&str> = None;
     let mut out = Vec::new();
     for (index, line) in splitlines(text).into_iter().enumerate() {
@@ -208,7 +228,7 @@ pub fn code_lines(text: &str) -> Vec<(usize, &str)> {
             }
             continue;
         }
-        if stripped.starts_with('#')
+        if (hash_comments && stripped.starts_with('#'))
             || stripped.starts_with("//")
             || stripped.starts_with('*')
             || stripped.starts_with("/*")
@@ -243,7 +263,7 @@ fn groups(regex: &Regex, text: &str) -> Vec<String> {
         .collect()
 }
 
-fn token_file(entry: &Entry, allow: &[String]) -> bool {
+pub fn token_file(entry: &Entry, allow: &[String]) -> bool {
     let parent = entry.path.parent().map(file_name).unwrap_or_default().to_lowercase();
     TOKEN_DIRS.contains(&parent.as_str())
         || allow
@@ -255,38 +275,90 @@ fn code_file(entry: &Entry) -> bool {
     entry.path.is_file() && CODE_EXT.contains(&entry.suffix.as_str())
 }
 
-pub fn find_hardcoded(path: &str, allow: &[String], exclude: &str) -> Result<Value, String> {
-    let allow: Vec<String> = DEFAULT_ALLOW
+pub fn exercise(rel: &str) -> bool {
+    found(&EXERCISE, rel)
+}
+
+pub fn color_file(suffix: &str) -> bool {
+    CODE_EXT.contains(&suffix) || STYLE_EXT.contains(&suffix)
+}
+
+fn member_name(before: &str, after: &str) -> bool {
+    let lead = before.py_strip();
+    let declared = lead.is_empty() || MEMBER_MODIFIERS.iter().any(|word| lead.ends_with(word));
+    declared && after.trim_start().starts_with(['=', ':', ';', '('])
+}
+
+fn selector(line: &str, before: &str, previous: Option<char>) -> bool {
+    let trimmed = line.py_strip();
+    (trimmed.ends_with('{') || trimmed.ends_with(','))
+        && !before.contains(':')
+        && !previous.is_some_and(|ch| ch == '"' || ch == '\'')
+}
+
+fn hex_color(line: &str, style: bool) -> bool {
+    HEX.find_iter(line).filter_map(Result::ok).any(|color| {
+        let (before, after) = (&line[..color.start()], &line[color.end()..]);
+        let previous = before.chars().last();
+        let attached = previous.is_some_and(|ch| ch.is_alphanumeric() || NOT_BEFORE_COLOR.contains(&ch));
+        let reference = after.starts_with('(') || found(&LINK_BEFORE, before) || member_name(before, after);
+        !(attached || reference || (style && selector(line, before, previous)))
+    })
+}
+
+pub fn allowed(extra: &[String]) -> Vec<String> {
+    DEFAULT_ALLOW
         .iter()
         .map(|item| item.to_string())
-        .chain(allow.iter().cloned())
+        .chain(extra.iter().cloned())
         .map(|item| item.to_lowercase())
-        .collect();
+        .collect()
+}
+
+pub fn hardcoded_lines(text: &str, suffix: &str) -> Vec<(usize, Vec<&'static str>, String)> {
+    let style = STYLE_EXT.contains(&suffix);
+    let mut out = Vec::new();
+    for (number, line) in code_lines(text, suffix) {
+        if suffix == ".rs" && line.py_strip() == RUST_TESTS {
+            break;
+        }
+        let mut kinds = Vec::new();
+        if found(&COLOR_LITERAL, line) || (found(&ARGB, line) && found(&COLOR_CONTEXT, line)) {
+            kinds.push("color-literal");
+        } else if !(style && found(&CUSTOM_PROPERTY, line)) && hex_color(line, style) {
+            kinds.push("hex-color");
+        }
+        if found(&SIZE, line) {
+            kinds.push("size");
+        }
+        if found(&TAILWIND, line) {
+            kinds.push("raw-tailwind");
+        }
+        if !kinds.is_empty() {
+            out.push((number, kinds, clip(line.py_strip(), LINE_LIMIT)));
+        }
+    }
+    out
+}
+
+pub fn find_hardcoded(path: &str, allow: &[String], exclude: &str) -> Result<Value, String> {
+    let allow = allowed(allow);
     let fragments = fragments(exclude);
     let mut hits = Vec::new();
     let mut scanned = 0;
     for entry in tree(path) {
-        if !code_file(&entry) || vendored(&entry.full, &fragments) || token_file(&entry, &allow) {
+        if !entry.path.is_file()
+            || !color_file(&entry.suffix)
+            || vendored(&entry.full, &fragments)
+            || token_file(&entry, &allow)
+            || exercise(&entry.rel)
+        {
             continue;
         }
         scanned += 1;
         let text = read_text(&entry.path)?;
-        for (number, line) in code_lines(&text) {
-            let mut kinds = Vec::new();
-            if found(&COLOR_LITERAL, line) {
-                kinds.push("color-literal");
-            } else if found(&HEX, line) {
-                kinds.push("hex-color");
-            }
-            if found(&SIZE, line) {
-                kinds.push("size");
-            }
-            if found(&TAILWIND, line) {
-                kinds.push("raw-tailwind");
-            }
-            if !kinds.is_empty() {
-                hits.push(json!({"file": entry.rel, "line": number, "kinds": kinds, "text": clip(line.py_strip(), LINE_LIMIT)}));
-            }
+        for (number, kinds, line) in hardcoded_lines(&text, &entry.suffix) {
+            hits.push(json!({"file": entry.rel, "line": number, "kinds": kinds, "text": line}));
         }
     }
     let count = hits.len();
@@ -303,7 +375,7 @@ pub fn find_hardcoded(path: &str, allow: &[String], exclude: &str) -> Result<Val
 }
 
 type Counter = IndexMap<String, i64>;
-type Block = (usize, Vec<(String, usize)>, String);
+pub type Block = (usize, Vec<(String, usize)>, String, usize);
 
 fn count_into(counter: &mut Counter, values: impl IntoIterator<Item = String>) {
     for value in values {
@@ -385,7 +457,7 @@ pub fn find_inconsistent(path: &str, rare: i64, grid: i64, exclude: &str) -> Res
         }
         scanned += 1;
         let text = read_text(&entry.path)?;
-        for (number, line) in code_lines(&text) {
+        for (number, line) in code_lines(&text, &entry.suffix) {
             count_into(&mut spacing, groups(&DP, line));
             count_into(&mut text_size, groups(&SP, line));
             count_into(&mut text_size, groups(&CSS_FONT, line));
@@ -475,7 +547,7 @@ fn imported_names(line: &str, suffix: &str) -> Vec<String> {
             }
             None => Vec::new(),
         },
-        ".ts" | ".tsx" | ".js" | ".jsx" => IMPORT_TS
+        suffix if SCRIPT_IMPORT_EXT.contains(&suffix) => IMPORT_TS
             .captures(line)
             .ok()
             .flatten()
@@ -484,6 +556,70 @@ fn imported_names(line: &str, suffix: &str) -> Vec<String> {
             .unwrap_or_default(),
         _ => Vec::new(),
     }
+}
+
+pub struct FormatFindings {
+    pub inline_fqn: Vec<(usize, String)>,
+    pub unused: Vec<(usize, String)>,
+    pub mixed_indent: bool,
+}
+
+pub fn format_lines(text: &str, suffix: &str) -> FormatFindings {
+    let lines = splitlines(text);
+    let mixed_indent =
+        lines.iter().any(|line| line.starts_with('\t')) && lines.iter().any(|line| line.starts_with("  "));
+    let mut imports: IndexMap<String, usize> = IndexMap::new();
+    let mut used: HashSet<String> = HashSet::new();
+    for (index, line) in lines.iter().enumerate() {
+        let names = imported_names(line, suffix);
+        if names.is_empty() {
+            used.extend(
+                IDENT
+                    .find_iter(line)
+                    .filter_map(Result::ok)
+                    .map(|found| found.as_str().to_string()),
+            );
+        } else {
+            for name in names {
+                imports.insert(name, index + 1);
+            }
+        }
+    }
+    let kotlin = matches!(suffix, ".kt" | ".kts");
+    let unused = imports
+        .into_iter()
+        .filter(|(name, _)| !used.contains(name) && !(kotlin && IMPLICIT_KOTLIN.contains(&name.as_str())))
+        .map(|(name, line)| (line, name))
+        .collect();
+    let mut inline_fqn = Vec::new();
+    if matches!(suffix, ".java" | ".kt" | ".kts") {
+        for (number, line) in code_lines(text, suffix) {
+            let stripped = line.py_strip();
+            if stripped.starts_with("import ") || stripped.starts_with("package ") {
+                continue;
+            }
+            for found in FQN.find_iter(line).filter_map(Result::ok) {
+                inline_fqn.push((number, found.as_str().to_string()));
+            }
+        }
+    }
+    FormatFindings {
+        inline_fqn,
+        unused,
+        mixed_indent,
+    }
+}
+
+pub fn json_indent(text: &str) -> String {
+    match JSON_INDENT.captures(text).ok().flatten().and_then(|found| found.get(1)) {
+        Some(indent) if indent.as_str().contains('\t') => "tab".to_string(),
+        Some(indent) => format!("{}sp", indent.as_str().chars().count()),
+        None => "flat".to_string(),
+    }
+}
+
+pub fn code_suffix(suffix: &str) -> bool {
+    CODE_EXT.contains(&suffix)
 }
 
 pub fn find_format(path: &str, exclude: &str, detail: bool) -> Result<Value, String> {
@@ -498,58 +634,21 @@ pub fn find_format(path: &str, exclude: &str, detail: bool) -> Result<Value, Str
             continue;
         }
         let text = read_text(&entry.path)?;
-        if CODE_EXT.contains(&entry.suffix.as_str()) {
+        if code_suffix(&entry.suffix) {
             code_scanned += 1;
-            let lines = splitlines(&text);
-            if lines.iter().any(|line| line.starts_with('\t')) && lines.iter().any(|line| line.starts_with("  ")) {
+            let findings = format_lines(&text, &entry.suffix);
+            if findings.mixed_indent {
                 mixed_indent.push(entry.rel.clone());
             }
-            let mut imports: IndexMap<String, usize> = IndexMap::new();
-            let mut used: HashSet<String> = HashSet::new();
-            for (index, line) in lines.iter().enumerate() {
-                let names = imported_names(line, &entry.suffix);
-                if names.is_empty() {
-                    used.extend(
-                        IDENT
-                            .find_iter(line)
-                            .filter_map(Result::ok)
-                            .map(|found| found.as_str().to_string()),
-                    );
-                } else {
-                    for name in names {
-                        imports.insert(name, index + 1);
-                    }
-                }
+            for (line, name) in findings.unused {
+                unused.push(json!({"file": entry.rel, "line": line, "name": name}));
             }
-            let kotlin = matches!(entry.suffix.as_str(), ".kt" | ".kts");
-            for (name, line) in &imports {
-                if !used.contains(name) && !(kotlin && IMPLICIT_KOTLIN.contains(&name.as_str())) {
-                    unused.push(json!({"file": entry.rel, "line": line, "name": name}));
-                }
-            }
-            if matches!(entry.suffix.as_str(), ".java" | ".kt" | ".kts") {
-                for (number, line) in code_lines(&text) {
-                    let stripped = line.py_strip();
-                    if stripped.starts_with("import ") || stripped.starts_with("package ") {
-                        continue;
-                    }
-                    for found in FQN.find_iter(line).filter_map(Result::ok) {
-                        inline_fqn.push(json!({"file": entry.rel, "line": number, "match": found.as_str()}));
-                    }
-                }
+            for (line, name) in findings.inline_fqn {
+                inline_fqn.push(json!({"file": entry.rel, "line": line, "match": name}));
             }
         } else if entry.suffix == ".json" {
             json_scanned += 1;
-            let style = match JSON_INDENT
-                .captures(&text)
-                .ok()
-                .flatten()
-                .and_then(|found| found.get(1))
-            {
-                Some(indent) if indent.as_str().contains('\t') => "tab".to_string(),
-                Some(indent) => format!("{}sp", indent.as_str().chars().count()),
-                None => "flat".to_string(),
-            };
+            let style = json_indent(&text);
             *json_styles.entry(style.clone()).or_insert(0) += 1;
             json_files.push((entry.rel.clone(), style, text.ends_with('\n')));
         }
@@ -592,11 +691,10 @@ pub fn find_format(path: &str, exclude: &str, detail: bool) -> Result<Value, Str
     }))
 }
 
-pub fn find_duplication(path: &str, window: i64, exclude: &str, detail: bool) -> Result<Value, String> {
-    let fragments = fragments(exclude);
+pub fn duplicate_blocks(path: &str, window: i64, fragments: &[String]) -> Result<Vec<Block>, String> {
     let mut seen: IndexMap<String, Vec<(String, usize)>> = IndexMap::new();
     for entry in tree(path) {
-        if !code_file(&entry) || vendored(&entry.full, &fragments) {
+        if !code_file(&entry) || vendored(&entry.full, fragments) {
             continue;
         }
         let text = read_text(&entry.path)?;
@@ -615,14 +713,36 @@ pub fn find_duplication(path: &str, window: i64, exclude: &str, detail: bool) ->
                 .push((entry.rel.clone(), index + 1));
         }
     }
-    let mut blocks: Vec<Block> = seen
+    let mut windows: Vec<(Vec<(String, usize)>, String)> = seen
         .into_iter()
         .filter(|(_, occurrences)| occurrences.len() > 1)
-        .map(|(sample, occurrences)| (occurrences.len(), occurrences, clip(&sample, STORED_SAMPLE)))
+        .map(|(sample, occurrences)| (occurrences, sample))
         .collect();
-    blocks.sort_by_key(|block| Reverse(block.0));
+    windows.sort_by(|left, right| left.0[0].cmp(&right.0[0]));
+    let mut blocks: Vec<Block> = Vec::new();
+    let mut open: HashMap<Vec<(String, usize)>, usize> = HashMap::new();
+    for (occurrences, sample) in windows {
+        let next: Vec<(String, usize)> = occurrences
+            .iter()
+            .map(|(file, line)| (file.clone(), line + 1))
+            .collect();
+        if let Some(index) = open.remove(&occurrences) {
+            blocks[index].3 += 1;
+            open.insert(next, index);
+        } else {
+            open.insert(next, blocks.len());
+            let shown = clip(&sample, STORED_SAMPLE);
+            blocks.push((occurrences.len(), occurrences, shown, window as usize));
+        }
+    }
+    blocks.sort_by_key(|block| (Reverse(block.0), Reverse(block.3)));
+    Ok(blocks)
+}
+
+pub fn find_duplication(path: &str, window: i64, exclude: &str, detail: bool) -> Result<Value, String> {
+    let blocks = duplicate_blocks(path, window, &fragments(exclude))?;
     let mut files: IndexMap<String, i64> = IndexMap::new();
-    for (_, occurrences, _) in &blocks {
+    for (_, occurrences, _, _) in &blocks {
         count_into(&mut files, occurrences.iter().map(|(file, _)| file.clone()));
     }
     let mut ranked: Vec<(&String, &i64)> = files.iter().collect();
@@ -636,17 +756,23 @@ pub fn find_duplication(path: &str, window: i64, exclude: &str, detail: bool) ->
         blocks
             .iter()
             .take(DUPLICATION_DETAIL)
-            .map(|(count, occurrences, sample)| {
-                json!({"count": count, "occurrences": occurrences.iter().map(occurrence).collect::<Vec<_>>(), "sample": sample})
+            .map(|(count, occurrences, sample, lines)| {
+                json!({
+                    "count": count,
+                    "lines": lines,
+                    "occurrences": occurrences.iter().map(occurrence).collect::<Vec<_>>(),
+                    "sample": sample,
+                })
             })
             .collect()
     } else {
         blocks
             .iter()
             .take(DUPLICATION_SUMMARY)
-            .map(|(count, occurrences, sample)| {
+            .map(|(count, occurrences, sample, lines)| {
                 json!({
                     "count": count,
+                    "lines": lines,
                     "occurrences": occurrences.iter().take(OCCURRENCES).map(occurrence).collect::<Vec<_>>(),
                     "sample": clip(sample, SAMPLE),
                 })
@@ -659,8 +785,8 @@ pub fn find_duplication(path: &str, window: i64, exclude: &str, detail: bool) ->
         "files": top,
         "blocks": shown,
         "detail": detail,
-        "note": "Heuristic: identical normalized line windows. Some are legit boilerplate; treat as candidates to \
-        unify. files = occurrences per file; blocks = the largest ones, detail=true lists up to fifty with every \
-        occurrence.",
+        "note": "Heuristic: identical normalized line windows, consecutive windows joined into one block of `lines` \
+        lines. Some are legit boilerplate; treat as candidates to unify. files = blocks per file; blocks = the most \
+        repeated first, then the longest, detail=true lists up to fifty with every occurrence.",
     }))
 }

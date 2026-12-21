@@ -83,6 +83,22 @@ def test_find_unused(i18n, tmp_path):
     assert (report["used_not_declared"], report["declared_not_used"]) == (["MISSING"], ["DEAD"])
 
 
+def test_find_unused_counts_keys_named_in_code_and_built_from_prefixes(i18n, tmp_path):
+    keys = {"TITLE": "t", "REASON_DISK": "d", "REASON_NET": "n", "FILES_ONE": "f", "FILES_OTHER": "fs",
+            "TYPE_FORK": "k", "DEAD": "x"}
+    _write(tmp_path / "loc" / "en.json", keys)
+    _write(tmp_path / "loc" / "ru.json", {**keys, "FILES_FEW": "f", "FILES_MANY": "f"})
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "View.svelte").write_text(
+        '<script>\nconst labels = { title: "TITLE" };\nconst reason = t(`REASON_${code}`);\n'
+        'plural("FILES", n);\nkeyed("TYPE_", name);\n</script>\n',
+        encoding="utf-8",
+    )
+    report = i18n.call("find_unused", path=str(tmp_path / "loc"), src=str(tmp_path / "src"))
+    assert (report["declared_not_used"], report["referenced"]) == (["DEAD"], 6)
+    assert i18n.call("locale_diff", path=str(tmp_path / "loc"))["all_in_sync"] is True
+
+
 def test_find_unused_resolves_namespaces_plurals_and_catalogue(i18n, namespaced, tmp_path):
     (tmp_path / "src").mkdir()
     source = 't("save"); t("cart:units", { count }); t("cart:gone");'

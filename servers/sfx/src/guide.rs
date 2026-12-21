@@ -14,6 +14,9 @@ const TECHNIQUES: &[&str] = &[
     "string / pluck / twang: Karplus-Strong (pluck) at the target pitch.",
     "whoosh / wind: low-pass-filtered noise with a 'hump' envelope.",
     "UI click / cancel: very short, dry transient. retro / 8-bit: square/saw + bitcrush.",
+    "ambience bed (cave, dungeon, wind): 15-30 s with loop: true, a soft low-passed noise layer with no fixed \
+    pitch, and the details as scatter layers (drops, embers, chimes) with pitch and gain spread. No steady \
+    oscillator under it: a fixed tone reads as a drone, and inspect names one.",
 ];
 
 const RECIPES: &[&str] = &[
@@ -30,6 +33,10 @@ const NORMALIZATION: &[&str] = &[
     loudnorm): it targets integrated loudness over the whole clip, so a short clip gets AMPLIFIED \
     near clipping and ends up too loud.",
     "LUFS/loudnorm is only for matching levels ACROSS several longer clips, not for a single short one.",
+    "An ambience bed is long and constant: normalize it by loudness, {\"lufs\": -30} or lower, so it sits under \
+    the effects. Peak-normalized, a bed is as loud as an impact and the player hears it as too loud.",
+    "Every file comes back with its LUFS. For reference, a full-scale sine reads -3 LUFS; effects usually land \
+    between -20 and -12, steps and UI quieter, beds well below the effects. synth_bank shows a set side by side.",
     "Keep headroom: target peak ~0.9, never 1.0.",
 ];
 

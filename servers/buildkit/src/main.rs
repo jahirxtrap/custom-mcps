@@ -3,6 +3,7 @@ mod compile;
 mod godot;
 mod guide;
 mod render;
+mod shapes;
 
 use std::error::Error;
 use std::fs;
@@ -103,7 +104,13 @@ impl Buildkit {
     #[tool(
         description = "Render a blockout preview of a 3D spec and return the image plus a 'path=' line. spec is JSON:\n\
         {type:building|house|tree|group, ...}. building = {footprint:[w,d], storeys, storey_height, roof,\n\
-        openings:{door,windows}, palette}. view='iso' (flat-shaded) or 'silhouette' (the readability test).\n\
+        openings:{door,windows}, palette}. group = {parts:[part]}, part = {color, at, and one shape: box:[w,h,d]\n\
+        (centered on at) | prism:{base:[w,d], height} | tri:[[x,y,z]x3] | round:{radius: r|[rx,rz], height,\n\
+        sides (8), taper (1 = column, 0 = cone)} | ball:{radius: r|[rx,ry,rz], sides (8), rings (4)}} (round and\n\
+        prism stand on at, ball is centered on it). Any part also takes rotate: yaw | [x,y,z] degrees around at,\n\
+        repeat:{count, step:[dx,dy,dz]}, radial:{count, center?} (copies turned around Y) and mirror: 'x'|'z'|\n\
+        ['x','z'] (copies reflected through the group origin), applied in that order: symmetric builds by data.\n\
+        view='iso' (flat-shaded) or 'silhouette' (the readability test).\n\
         It's a massing/proportion preview, not a final render (Godot does that)."
     )]
     fn render_preview(&self, Parameters(args): Parameters<PreviewArgs>) -> CallToolResult {

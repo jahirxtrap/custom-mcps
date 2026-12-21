@@ -1,7 +1,7 @@
 {
   "name": "modkit",
-  "version": "0.3.0",
-  "description": "Inspect and validate multiloader Minecraft mod workspaces (Fabric, Forge, NeoForge): list, inspect, loader sync, structure and JSON checks.",
+  "version": "0.4.0",
+  "description": "Inspect and validate multiloader Minecraft mod workspaces (Fabric, Forge, NeoForge, Quilt): list, inspect, loader sync, structure and JSON checks, with the workspace's conventions read from its own mods.",
   "author": {
     "name": "jahirtrap",
     "url": "https://github.com/jahirxtrap"

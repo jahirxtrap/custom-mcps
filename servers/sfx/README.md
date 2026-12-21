@@ -19,10 +19,11 @@ that process also encodes them when ffmpeg is missing, and ffmpeg decodes what l
 | Tool | Purpose |
 |---|---|
 | `sfx_guide` | Embedded SFX-design guidance: anatomy (transient/body/tail), techniques by intent, rules. |
-| `synth_sfx` | Synthesize an effect from a declarative JSON spec. Returns the waveform preview + a `path=` line. |
+| `synth_sfx` | Synthesize an effect or an ambience bed from a declarative JSON spec. Returns the waveform preview + a `path=` line with its loudness, and notes on how it sounds. |
+| `synth_bank` | A whole set in one call (`{name: spec}`, with `variants` and their `pitch` spread), written to a folder; answers every file's loudness and notes and the set's loudness spread. |
 | `waveform` | Render any audio file's waveform as an image for inspection. |
 | `encode` | Convert between formats (wav ↔ ogg/opus/flac/mp3) with the best encoder available. |
-| `inspect` | Duration, sample rate, peak, RMS, clipping, lead silence of an audio file. |
+| `inspect` | Duration, sample rate, peak, RMS, clipping, lead silence, perceived loudness (integrated LUFS by ITU-R BS.1770 and the loudest 400 ms), spectral centroid, the share with a clear pitch, the share above 4 kHz and a steady tone that reads as a drone. |
 
 ## The `synth_sfx` spec
 
@@ -49,6 +50,11 @@ that process also encodes them when ffmpeg is missing, and ffmpeg decodes what l
 - `wave`: `sine` · `square` · `saw` · `triangle`.
 - `env.shape`: `decay` (`pow(1-t,power)`) · `hump` (`pow(sin(pi*t),power)`) · `ar` (attack+release) · `adsr`.
 - Per layer: `gain`, plus optional shaping `lowpass` / `highpass` / `bitcrush` / `drive`.
+- `scatter` on a layer plays it as short events at random moments instead of once:
+  `{every, length?, jitter?, pitch?, gain?: [lo, hi], seed?}` (drops, embers, chimes over a bed).
+- `normalize`: a peak (`0.9`), `{"peak": x}` or `{"lufs": x}` for a loudness target; an ambience bed
+  sits well under the effects, around `{"lufs": -30}`.
+- `loop`: `true` or a crossfade in seconds, so the clip repeats with no seam.
 - **Output settings are optional** — defaults: peak `0.9`, `ogg`, `44100` Hz, mono, quality `~5`.
 
 The same spec covers any intent: coin (ascending sine sweep), laser (descending saw + noise),

@@ -7,6 +7,7 @@ mod hooks;
 mod lexer;
 mod limits;
 mod pytokenize;
+mod review;
 
 use std::env;
 use std::error::Error;
@@ -79,6 +80,17 @@ struct DuplicationArgs {
     detail: bool,
 }
 
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+struct ReviewArgs {
+    #[serde(default)]
+    path: String,
+    #[serde(default)]
+    base: String,
+    #[serde(default)]
+    exclude: String,
+}
+
 fn two() -> i64 {
     2
 }
@@ -122,10 +134,25 @@ impl Devkit {
     }
 
     #[tool(
-        description = "Scan code for hardcoded colors (hex, Color(0xFF...) on any stack) plus web px/rem size values and \
-        raw Tailwind palette classes that should live in a token/theme file. Compose .dp/.sp spacing is idiomatic and not \
-        flagged. Token files are skipped by name or by a theme/tokens/palette parent folder. `allow` = extra filename \
-        substrings to skip; `exclude` = extra path fragments (vendored trees, data folders) on top of \
+        description = "Review the change in a git repo in one call: every check (comments, hardcoded, format, limits, \
+        duplication) over the files git sees changed against `base` (default HEAD: the working tree with staged and \
+        untracked files; a branch or commit reviews everything since it). Findings on the lines the change touched come \
+        back under introduced, those already in the same files are only counted. `path` is the repo or any folder in \
+        it; `exclude` adds path fragments to skip."
+    )]
+    fn review(&self, Parameters(args): Parameters<ReviewArgs>) -> CallToolResult {
+        reply(review::review(&args.path, &args.base, &args.exclude))
+    }
+
+    #[tool(
+        description = "Scan code for hardcoded colors (hex, Color(0xFF...) on any stack, styles of Svelte/Vue/HTML/CSS \
+        included) plus web px/rem size values and raw Tailwind palette classes that should live in a token/theme file. \
+        Not colors: private members (this.#name), links and references (href=\"#id\", url(#id), page#id), CSS selectors, \
+        custom property definitions (--accent: <hex>) and 8-digit hex numbers on a line that never mentions a color. \
+        Tests, specs, fixtures and mocks are skipped by path, and Rust files from their #[cfg(test)] module on. \
+        Compose .dp/.sp spacing is idiomatic and not flagged. Token \
+        files are skipped by name or by a theme/tokens/palette parent folder. `allow` = extra filename substrings to \
+        skip; `exclude` = extra path fragments (vendored trees, data folders) on top of \
         node_modules/.venv/build/generated and components/ui, components/rnr, src/generated."
     )]
     fn find_hardcoded(&self, Parameters(args): Parameters<HardcodedArgs>) -> CallToolResult {
@@ -208,13 +235,15 @@ impl Devkit {
 #[tool_handler(
     name = "devkit",
     instructions = "Development conventions and the checks that verify them, across stacks (Java, Kotlin/Compose, \
-    TypeScript/React, Python, GDScript). Read-only.\nTools: conventions, commit_style, find_hardcoded, find_inconsistent, \
-    find_format, find_duplication, find_comments, find_limits.\nThe conventions are these, never what the code you see \
-    happens to do: do not infer them from the code. The core ones (code, commit, ssot, dry) arrive in your context when \
-    the session starts and after every compaction, so call conventions(topic) only for the other topics. Run \
-    commit_style on the repo before committing. Run the find_* checks once over the code you touched when the task is \
-    done, not after every edit. An edit that adds a comment, or a docstring over one line, repeating its name or \
-    explaining why, gets a notice from the plugin's PostToolUse hook: remove what it names."
+    TypeScript/React, Svelte, Rust, Python, GDScript). Read-only.\nTools: review, conventions, commit_style, \
+    find_hardcoded, find_inconsistent, find_format, find_duplication, find_comments, find_limits.\nThe conventions are \
+    these, never what the code you see happens to do: do not infer them from the code. The core ones (code, commit, \
+    ssot, dry) arrive in your context when the session starts and after every compaction, so call conventions(topic) \
+    only for the other topics. When a task is done, call review once on the repo: it runs every check over what git \
+    sees changed and separates what the change introduced (yours to fix) from what was already there; the find_* tools \
+    are for auditing a whole tree. Run commit_style on the repo before committing. An edit that adds a comment, or a \
+    docstring over one line, repeating its name or explaining why, gets a notice from the plugin's PostToolUse hook: \
+    remove what it names."
 )]
 impl ServerHandler for Devkit {}
 

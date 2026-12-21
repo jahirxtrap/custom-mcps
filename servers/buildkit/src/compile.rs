@@ -1,6 +1,8 @@
 use compat::{as_dict, py_float, py_int, py_items, py_number, py_repr, py_str, py_strip, truthy, type_name};
 use serde_json::{Map, Value};
 
+use crate::shapes::{self, Geometry};
+
 pub const WALL_THICK: f64 = 0.3;
 pub const DOOR_W: f64 = 1.8;
 const DOOR_H: f64 = 2.2;
@@ -21,7 +23,9 @@ const PART_COLOR: &str = "#888888";
 pub type Color = [i64; 3];
 pub type Dict = Map<String, Value>;
 pub type Swatch = (&'static str, &'static str);
-type Point = [f64; 3];
+pub type Point = [f64; 3];
+
+const TRANSFORMS: [&str; 4] = ["rotate", "repeat", "radial", "mirror"];
 
 pub enum Prim {
     Box { center: Point, size: Point, color: Color },
@@ -455,6 +459,84 @@ pub fn part_color(part: &Dict) -> Result<Color, String> {
         .map_or_else(|| hex_to_rgb(&Value::String(PART_COLOR.into())), hex_to_rgb)
 }
 
+fn arranged(part: &Dict) -> bool {
+    TRANSFORMS.iter().any(|key| part.contains_key(*key))
+}
+
+fn shaped(part: &Dict, pivot: Point) -> Result<Option<Geometry>, String> {
+    if let Some(size) = part.get("box") {
+        return Ok(Some(Geometry::Box {
+            center: pivot,
+            size: triple(size)?,
+        }));
+    }
+    if let Some(spec) = part.get("round") {
+        return shapes::round(spec, pivot).map(Some);
+    }
+    if let Some(spec) = part.get("ball") {
+        return shapes::ball(spec, pivot).map(Some);
+    }
+    let mut flat = Vec::new();
+    compile_plain(part, &mut flat, [0, 0, 0])?;
+    let tris = flat
+        .into_iter()
+        .filter_map(|prim| match prim {
+            Prim::Tri { verts, .. } => Some(verts),
+            Prim::Box { .. } => None,
+        })
+        .map(|verts| {
+            let corner = |index: usize| -> Result<Point, String> {
+                verts
+                    .get(index)
+                    .and_then(|coords| <[f64; 3]>::try_from(coords.as_slice()).ok())
+                    .ok_or_else(|| "a vertex needs 3 coordinates".to_string())
+            };
+            Ok([corner(0)?, corner(1)?, corner(2)?])
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    Ok((!tris.is_empty()).then_some(Geometry::Tris(tris)))
+}
+
+fn compile_plain(part: &Dict, out: &mut Vec<Prim>, color: Color) -> Result<(), String> {
+    let origin = serde_json::json!([0, 0, 0]);
+    let at = part.get("at").unwrap_or(&origin);
+    if let Some(size) = part.get("box") {
+        out.push(solid(triple(at)?, triple(size)?, color));
+    } else if let Some(prism) = part.get("prism") {
+        let prism = as_dict(prism)?;
+        let base_default = serde_json::json!([1, 1]);
+        let base = prism.get("base").unwrap_or(&base_default);
+        let rise = prism.get("height").map_or(Ok(1.0), py_float)?;
+        let half_w = py_number(&py_index(base, 0)?)? / 2.0;
+        let half_d = py_number(&py_index(base, 1)?)? / 2.0;
+        let [x, y, z] = [
+            py_number(&py_index(at, 0)?)?,
+            py_number(&py_index(at, 1)?)?,
+            py_number(&py_index(at, 2)?)?,
+        ];
+        let corners = [
+            [x - half_w, y, z - half_d],
+            [x + half_w, y, z - half_d],
+            [x + half_w, y, z + half_d],
+            [x - half_w, y, z + half_d],
+        ];
+        let apex = [x, y + rise, z];
+        for index in 0..4 {
+            out.push(facet(corners[index], corners[(index + 1) % 4], apex, color));
+        }
+    } else if let Some(verts) = part.get("tri") {
+        out.push(Prim::Tri {
+            verts: vec![
+                floats(&py_index(verts, 0)?)?,
+                floats(&py_index(verts, 1)?)?,
+                floats(&py_index(verts, 2)?)?,
+            ],
+            color,
+        });
+    }
+    Ok(())
+}
+
 fn compile_group(spec: &Dict) -> Result<Vec<Prim>, String> {
     let parts = spec.get("parts").map_or(Ok(Vec::new()), py_items)?;
     let origin = serde_json::json!([0, 0, 0]);
@@ -462,40 +544,19 @@ fn compile_group(spec: &Dict) -> Result<Vec<Prim>, String> {
     for part in &parts {
         let part = as_dict(part)?;
         let color = part_color(part)?;
-        let at = part.get("at").unwrap_or(&origin);
-        if let Some(size) = part.get("box") {
-            out.push(solid(triple(at)?, triple(size)?, color));
-        } else if let Some(prism) = part.get("prism") {
-            let prism = as_dict(prism)?;
-            let base_default = serde_json::json!([1, 1]);
-            let base = prism.get("base").unwrap_or(&base_default);
-            let rise = prism.get("height").map_or(Ok(1.0), py_float)?;
-            let half_w = py_number(&py_index(base, 0)?)? / 2.0;
-            let half_d = py_number(&py_index(base, 1)?)? / 2.0;
-            let [x, y, z] = [
-                py_number(&py_index(at, 0)?)?,
-                py_number(&py_index(at, 1)?)?,
-                py_number(&py_index(at, 2)?)?,
-            ];
-            let corners = [
-                [x - half_w, y, z - half_d],
-                [x + half_w, y, z - half_d],
-                [x + half_w, y, z + half_d],
-                [x - half_w, y, z + half_d],
-            ];
-            let apex = [x, y + rise, z];
-            for index in 0..4 {
-                out.push(facet(corners[index], corners[(index + 1) % 4], apex, color));
+        if !arranged(part) && !part.contains_key("round") && !part.contains_key("ball") {
+            compile_plain(part, &mut out, color)?;
+            continue;
+        }
+        let pivot = triple(part.get("at").unwrap_or(&origin))?;
+        let Some(geometry) = shaped(part, pivot)? else {
+            continue;
+        };
+        for copy in shapes::placed(part, geometry, pivot)? {
+            match copy {
+                Geometry::Box { center, size } => out.push(solid(center, size, color)),
+                Geometry::Tris(tris) => out.extend(tris.iter().map(|[a, b, c]| facet(*a, *b, *c, color))),
             }
-        } else if let Some(verts) = part.get("tri") {
-            out.push(Prim::Tri {
-                verts: vec![
-                    floats(&py_index(verts, 0)?)?,
-                    floats(&py_index(verts, 1)?)?,
-                    floats(&py_index(verts, 2)?)?,
-                ],
-                color,
-            });
         }
     }
     Ok(out)

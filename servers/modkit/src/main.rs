@@ -50,8 +50,10 @@ struct Modkit;
 #[tool_router]
 impl Modkit {
     #[tool(
-        description = "List every multiloader mod under `root` (default cwd) with its version folders and the most \
-        recent one. Detects mods by the <modid>-<version>-multi convention; no names hardcoded."
+        description = "List every multiloader mod under `root` (default cwd, two levels deep) with its version folders, \
+        their loaders and the most recent one. A version folder is any Gradle project (settings.gradle[.kts]) with \
+        loader subprojects (fabric/forge/neoforge/quilt) or a common one, whatever its name; mod id and Minecraft \
+        version come from gradle.properties (mod_id, minecraft_version) or the folder name."
     )]
     fn list_mods(&self, Parameters(args): Parameters<RootArgs>) -> CallToolResult {
         let root = if args.root.is_empty() {
@@ -79,16 +81,21 @@ impl Modkit {
     }
 
     #[tool(
-        description = "Validate multiloader structure and conventions: common/ has no .java, loaders present, gradle \
-        files in place, javaVersion matches the MC version, repositories only in the root build."
+        description = "Validate a version folder: gradle files in place, javaVersion matches the MC version, mixin \
+        configs on every loader once one has it. The workspace's own conventions are read from the other version \
+        folders around it (two levels up) instead of assumed: whether common/ holds Java, which loaders a folder for \
+        the same MC version has, whether mixins use the <modid>$ prefix. A rule applies once 80 % of at least two \
+        peers agree, and `conventions` shows each one with how many agree."
     )]
     fn check_structure(&self, Parameters(args): Parameters<PathArgs>) -> CallToolResult {
         reply(checks::check_structure(&args.path))
     }
 
     #[tool(
-        description = "Scan assets/ and data/ JSON in a version folder for byte-level convention breaks: a trailing \
-        newline (the file must end in } or ]) and CRLF line endings."
+        description = "Scan assets/ and data/ JSON in a version folder for byte-level breaks of the folder's own \
+        convention: a file that ends with a newline where the rest do not (or the other way round), CRLF where the \
+        rest use LF (or the other way round), and empty files. The convention is the folder's majority, or its \
+        peers' when the folder is split; `conventions` shows it."
     )]
     fn check_json(&self, Parameters(args): Parameters<PathArgs>) -> CallToolResult {
         reply(checks::check_json(&args.path))

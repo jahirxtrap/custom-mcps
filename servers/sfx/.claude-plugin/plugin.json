@@ -1,7 +1,7 @@
 {
   "name": "sfx",
-  "version": "0.3.1",
-  "description": "Synthesize sound effects (.ogg) by data, any kind, with a waveform image to check them at a glance.",
+  "version": "0.4.0",
+  "description": "Synthesize sound effects and looping ambience (.ogg) by data, any kind, one or a whole set at once, with a waveform image, perceived loudness and notes on how each one sounds.",
   "author": {
     "name": "jahirtrap",
     "url": "https://github.com/jahirxtrap"

@@ -17,12 +17,13 @@ which the Python version reported.
 
 | Tool | Purpose |
 |---|---|
+| `review` | One call when a task is done: every check below over the files git sees changed against `base` (default HEAD, with staged and untracked files; a branch or commit reviews everything since it). Findings on the lines the change touched come back under `introduced`; those already in the same files are only counted under `already_there`. |
 | `conventions` | One topic of the embedded conventions: commit/code/ssot/dry/boundaries/scope/hardcoding/data/limits/i18n/runtime/verify/design/spacing/format/patterns/docs/naming. Without a topic, the index (one line per topic); an unknown topic answers with the closest name, never with the whole guide. |
 | `commit_style` | Analyze a repo's recent commit subjects (prefixes, % conventional, length, case) — the style to imitate. `path` is the repo or any folder inside it. |
-| `find_hardcoded` | Hardcoded colors (`#hex`, `Color(0xFF…)`, any stack) + web `px`/`rem` values + raw Tailwind → tokens. |
+| `find_hardcoded` | Hardcoded colors (`#hex`, `Color(0xFF…)`, any stack, Svelte/Vue/HTML/CSS styles included) + web `px`/`rem` values + raw Tailwind → tokens. Private members (`this.#name`), links (`href="#id"`, `url(#id)`), CSS selectors, custom property definitions and 8-digit hex numbers on a line that never mentions a color are not colors; tests, specs, fixtures and mocks are skipped, as is a Rust file's `#[cfg(test)]` module. |
 | `find_inconsistent` | Snapshot the spacing and text-size scales in use; flag rare one-offs, off-grid spacing, and Tailwind arbitrary values. |
 | `find_format` | AI-typical format breaks: inline fully-qualified names, unused imports, mixed tab/space indent, JSON indent outliers. Complete counts, lists of 25 (100 with `detail`). |
-| `find_duplication` | Repeated normalized line blocks → DRY candidates (heuristic). Occurrences per file and the ten largest blocks; `detail` lists up to fifty with every occurrence. |
+| `find_duplication` | Repeated normalized line blocks → DRY candidates (heuristic), consecutive windows joined into one block with its length. Blocks per file and the ten most repeated; `detail` lists up to fifty with every occurrence. |
 | `find_comments` | What the no-comments rule forbids: every comment (directives excepted) and the docstrings over one line or 100 characters, repeating their name or carrying rationale. Python by tokenizer and ast; `//`, `/* */`, `<!-- -->`, `--`, `#` families by line. |
 | `find_limits` | Hard capacities a growing value will hit: `lpad`/`rpad`/`to_char` that cut a longer value, years reduced to two digits, length caps under a realistic floor on values issued outside, 16-bit integers on counters, `LIMIT`s in jobs with no paging, next numbers from `COUNT(*) + 1`. Each hit says what it holds; migrations are read in order. |
 

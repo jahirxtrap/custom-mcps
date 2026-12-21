@@ -19,7 +19,10 @@ and rounding, the same shading, and Pillow's own alpha compositing for the check
 | `render_sprite` | Render a sprite from a declarative JSON spec (silhouette → shade → outline → symmetry). Returns the upscaled preview + a `path=` line. |
 | `from_grid` | Build a PNG from an explicit 2D matrix (hex cells, or symbols + a palette map). |
 | `to_grid` | Dump a PNG as a 2D matrix (`hex` or `index` format) to read a reference or edit pixels. |
-| `preview` | Upscale PNG(s) with NEAREST on a checkerboard (never blurs) for inspection. |
+| `patch` | Edit an existing PNG by rows: `[[x, y, "cells"], ...]` where `.` clears, a space keeps and any other symbol is a palette key (by default the keys `to_grid` reports). Writes to `out` or a temp file and returns the before/after preview with the changed count. |
+| `preview` | Upscale PNG(s) with NEAREST on a checkerboard (never blurs) for inspection; `folder` adds every PNG under it and lists each sprite's size, content box and colors. |
+| `compare` | Before and after sheets: paired PNGs upscaled in two rows, then each pair at 1x, with sizes, content boxes and the pixels that changed. |
+| `animate` | Frames played as an animated GIF on the checkerboard, at the fps given, to check a walk cycle or an effect. |
 | `palette` | Extract + count + budget-check a PNG's colors, or generate a ramp from a base color. |
 | `check` | Validate a PNG: anti-aliasing, canvas-edge contact, floating pixels, color budget. |
 

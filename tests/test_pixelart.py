@@ -6,7 +6,10 @@ import re
 import pytest
 from PIL import Image
 
-TOOLS = ["check", "from_grid", "palette", "pixel_guide", "preview", "render_sprite", "search_reference", "to_grid"]
+TOOLS = [
+    "animate", "check", "compare", "from_grid", "palette", "patch", "pixel_guide", "preview", "render_sprite",
+    "search_reference", "to_grid",
+]
 
 
 @pytest.fixture(scope="module")
@@ -93,6 +96,41 @@ def test_preview_lays_images_out_on_a_checkerboard(pixelart, tmp_path):
     montage = Image.open(found.group(1)).convert("RGBA")
     assert montage.getpixel((8 + 40 + 25, 8 + 40 + 25)) == (255, 0, 0, 255)
     assert montage.getpixel((8 + 2, 8 + 2)) == (94, 94, 108, 255)
+
+
+def test_patch_edits_rows_with_the_index_palette_and_compare_counts_the_change(pixelart, tmp_path):
+    source, _ = _render(pixelart, tmp_path, {"size": 8, "layers": [{"shape": {"rect": [2, 2, 5, 5]},
+                                                                    "fill": {"color": "#204060"}}]})
+    patched = tmp_path / "patched.png"
+    result = pixelart.result("patch", path=str(source), edits=json.dumps([[0, 0, "a."], [3, 3, " ."]]),
+                             out=str(patched), out_dir=str(tmp_path))
+    assert re.match(r"path=.+ mime=image/png changed=2 preview=", result.content[1].text)
+    picture = Image.open(patched).convert("RGBA")
+    assert picture.getpixel((0, 0)) == (32, 64, 96, 255) and picture.getpixel((4, 3))[3] == 0
+    assert picture.getpixel((3, 3)) == (32, 64, 96, 255)
+    assert Image.open(source).convert("RGBA").getpixel((4, 3)) == (32, 64, 96, 255)
+    unknown = pixelart.result("patch", path=str(source), edits=json.dumps([[0, 0, "z"]]), out=str(patched))
+    assert unknown.is_error and "'z' is not in the palette" in unknown.content[0].text
+    pairs = json.loads(pixelart.result("compare", before=[str(source)], after=[str(patched)],
+                                       out_dir=str(tmp_path)).content[2].text)["pairs"]
+    assert pairs[0]["changed_pixels"] == 2
+    assert (pairs[0]["before"]["bbox"], pairs[0]["after"]["bbox"]) == ([2, 2, 5, 5], [0, 0, 5, 5])
+
+
+def test_preview_lists_a_folder_and_animate_writes_a_looping_gif(pixelart, tmp_path):
+    def frame(x):
+        layer = {"shape": {"rect": [x, 2, x + 2, 5]}, "fill": {"color": "#ff0000"}}
+        return _render(pixelart, tmp_path, {"size": 8, "layers": [layer]}, f"frames/f{x}.png")[0]
+
+    frames = [frame(1), frame(3)]
+    shown = pixelart.result("preview", folder=str(tmp_path / "frames"), out_dir=str(tmp_path))
+    listing = json.loads(shown.content[2].text)
+    assert [sprite["content"] for sprite in listing["sprites"]] == [[3, 4], [3, 4]]
+    result = pixelart.result("animate", frames=[str(frame) for frame in frames], fps=4, scale=4,
+                             out=str(tmp_path / "walk.gif"))
+    assert result.content[0].mime_type == "image/gif"
+    animation = Image.open(tmp_path / "walk.gif")
+    assert (animation.n_frames, animation.size, animation.info["duration"]) == (2, (32, 32), 250)
 
 
 def test_guide_and_reference_brief(pixelart):

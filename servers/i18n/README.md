@@ -27,7 +27,7 @@ the same 833 requests (synthetic edge cases and real locale folders) and returne
 | `locale_diff` | Per locale: keys missing vs the base, keys the base lacks, and plural forms that disagree. |
 | `completeness` | Percentage of base keys translated in each locale. |
 | `check_format` | Placeholders (`{{name}}`, `{name}`, `{0}`, `%s`) that differ from the base, and empty values. |
-| `find_unused` | Cross keys with code: asked-but-undeclared (broken) and declared-but-unasked (dead). |
+| `find_unused` | Cross keys with code: asked-but-undeclared (broken) and declared-but-unasked (dead). A key the code names as a whole string (a map, a table of labels) or builds from a prefix (`` `PREFIX_${x}` ``, `"PREFIX_" + x`, a `"PREFIX_"` passed along) counts as used. Plural suffixes are matched in any case (`_one`, `_ONE`). |
 | `i18n_guide` | Embedded conventions: text as data, namespaces, pluralization, interpolation, locale formatting. |
 
 ## Usage

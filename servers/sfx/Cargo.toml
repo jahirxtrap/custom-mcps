@@ -1,6 +1,6 @@
 [package]
 name = "sfx-mcp"
-version = "0.3.1"
+version = "0.4.0"
 description = "MCP server to synthesize sound effects by data, engine-agnostic."
 edition.workspace = true
 license.workspace = true
@@ -14,6 +14,7 @@ compat.workspace = true
 image.workspace = true
 pyworker.workspace = true
 rmcp.workspace = true
+rustfft.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

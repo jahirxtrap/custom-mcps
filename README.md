@@ -45,8 +45,13 @@ instead of squinting at a 16-pixel thumbnail.
   symmetry — becomes a finished sprite in one call.
 - **from_grid** and **to_grid** move between an explicit pixel matrix and a PNG, so
   you can read a reference, hand-place pixels, or edit an existing sprite as data.
+- **patch** edits an existing sprite by rows (runs of palette symbols, `.` to clear, a space to
+  keep), so a fix changes the pixels it means to and leaves the rest untouched.
 - **preview** upscales any PNG with nearest-neighbor on a checkerboard — it never
-  blurs — to judge how a sprite is coming along.
+  blurs — to judge how a sprite is coming along; given a folder it lays out the whole set with
+  each sprite's size and content box.
+- **compare** puts the before and the after side by side, upscaled and at 1x, with the pixels
+  that changed, and **animate** plays frames as a GIF to check a walk cycle.
 - **palette** extracts and budget-checks a sprite's colors, or generates a
   hue-shifted ramp (art, skin, hair, or neutral grayscale) from a single base color.
 - **check** flags the usual mistakes: anti-aliasing, content touching the canvas
@@ -71,9 +76,15 @@ sound as layers (a sweep, a tone, a burst of noise) with envelopes, and it rende
 `.ogg` plus a **waveform image** so you can verify it at a glance (I can't hear, so I look).
 
 - **synth_sfx** is the heart: a declarative JSON spec — oscillators, sweeps, noise, FM,
-  envelopes, and shaping like bitcrush — becomes a finished effect in one call.
+  envelopes, and shaping like bitcrush — becomes a finished effect in one call. Ambience works the
+  same way: a bed that loops with no seam, details scattered at random moments, and a loudness
+  target in LUFS so it sits under the effects.
+- **synth_bank** makes a whole set in one call, with variants, and lays the loudness of every file
+  side by side so a set can be balanced before it reaches the game.
 - **waveform** draws any audio file's wave so its attack, body and tail are visible.
-- **encode** converts between formats, and **inspect** reports peak, RMS, clipping and duration.
+- **encode** converts between formats, and **inspect** reports peak, RMS, clipping, duration and the
+  perceived loudness, with notes for whoever cannot hear the file: how much of it has a clear pitch,
+  how bright it is, and whether a steady tone runs under it like a drone.
 - **sfx_guide** carries general SFX-design principles (anatomy, techniques by intent), so the
   server is self-contained.
 
@@ -89,16 +100,18 @@ when ffmpeg is missing. See [`servers/sfx`](servers/sfx).
 
 **modkit** is the odd one out — **domain-specific** rather than agnostic. It helps with
 **multiloader mod workspaces**: the mechanical, repetitive half of mod-dev that complements
-`minecraft-dev` (which handles API/decompile). It scans by the `<modid>-<version>-multi`
-folder convention and **never hardcodes a mod name**, so it works on any such workspace. All
-tools are read-only.
+`minecraft-dev` (which handles API/decompile). It finds version folders by their Gradle layout,
+whatever their name, and **hardcodes no mod name and no house rule**: whether shared code lives in
+`common/`, which loaders a Minecraft version carries, the mixin prefix and how JSON files end are read
+from the workspace's other mods. All tools are read-only.
 
-- **list_mods** inventories every mod and its version folders, flagging the most recent.
+- **list_mods** inventories every mod, its version folders and their loaders, flagging the most recent.
 - **loader_sync** compares the loaders' Java and reports same-path files that differ — to spot
   "ported the fix to fabric but a loader kept the old copy" (entrypoints differ by design).
 - **mod_info** reads `gradle.properties` and the Java version expected for that MC version.
-- **check_structure** / **check_json** / **check_access** validate conventions (common has no
-  Java, repositories only in root, JSON byte rules, mixins.json parity, AW/AT parity + header).
+- **check_structure** / **check_json** / **check_access** validate the folder against Minecraft's
+  facts (Java per version, the AW header) and against the workspace's own conventions, each shown
+  with how many version folders agree (mixins.json and AW/AT parity across loaders too).
 - **find_symbol** locates an API across all loaders — handy when migrating versions.
 - **decompile_guide** carries the strategy for reading the MC/loader API with `minecraft-dev` and
   `mcmodding-mcp` — per-loader decompile jars and merge steps (including the NeoForge sources-jar
@@ -120,7 +133,8 @@ nested objects to dot-paths so both compare the same way. Read-only.
 - **check_format** flags placeholders (`{name}`, `%s`) that differ between a key's translations,
   and empty values.
 - **find_unused** crosses keys with the code: used-but-undefined (broken) and defined-but-unused
-  (dead), with configurable `t()`/`tr()` patterns.
+  (dead), with configurable `t()`/`tr()` patterns; a key named as a whole string in a map or built
+  from a prefix counts as used.
 - **i18n_guide** carries the conventions (no hardcoded strings, locales in sync, key naming).
 
 It was the first server written in Rust: a static binary of about 4 MB, ready in a hundredth of a
@@ -140,10 +154,14 @@ tools look at the real code and history. Read-only.
 - The **core rules** (code, commit, ssot, dry) reach every session on their own: a `SessionStart`
   hook prints them when the session starts, resumes or compacts, so they survive compaction
   without being asked for again.
+- **review** is the one call to make when a task is done: every check below over the files git sees
+  changed (against HEAD or a branch), split into what the change introduced and what was already
+  there, so the answer is the work's own findings instead of the whole tree's history.
 - **commit_style** reads the repo's git log so a new commit message matches the existing style —
   no Co-Authored-By.
-- **find_hardcoded** flags colors (`#hex`, `Color(0xFF…)`, any stack), web `px`/`rem` values and raw
-  Tailwind classes that belong in a token file (Compose `.dp` spacing is idiomatic, not flagged).
+- **find_hardcoded** flags colors (`#hex`, `Color(0xFF…)`, any stack, Svelte/Vue/CSS styles included),
+  web `px`/`rem` values and raw Tailwind classes that belong in a token file (Compose `.dp` spacing is
+  idiomatic, not flagged); private members, links, selectors and token definitions are not colors.
 - **find_inconsistent** snapshots the spacing and text-size scales actually in use and flags what
   breaks consistency: rare one-off values, spacing off a base grid, and Tailwind arbitrary `[Npx]`.
 - **find_format** catches AI-typical format breaks formatters miss: inline fully-qualified class
@@ -242,7 +260,8 @@ that.
 - **search_reference** builds a reference brief (queries incl. plans/elevations, what to extract, how
   to translate) — it points; the host agent runs the queries with its own web tools.
 - **render_preview** projects the spec to an **isometric flat-shaded** image, or a **silhouette** for
-  the readability test — a software painter's renderer, deterministic, headless.
+  the readability test — a software painter's renderer, deterministic, headless. Groups take faceted
+  round and ball parts, rotation, and repeat, radial and mirror copies, so symmetric builds are data.
 - **check** validates proportion/scale, door fit and palette size.
 - **godot_def** emits a Godot-ready def — for a building it matches the keys of a runtime builder
   (`size`, `height`, `roof_height`, `wall_color`, `door`), otherwise a primitives def + a GDScript builder.

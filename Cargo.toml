@@ -22,6 +22,7 @@ pyworker = { path = "crates/pyworker" }
 ruff_python_ast = "0.0.25"
 ruff_python_parser = "0.0.25"
 ruff_text_size = "0.0.25"
+rustfft = "6.4"
 rustybuzz = "0.20"
 rmcp = { version = "3.16", default-features = false, features = ["macros", "server", "transport-io"] }
 roxmltree = "0.21"

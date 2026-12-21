@@ -32,8 +32,64 @@ def _hook(rust_binary, name, event=None):
 def test_devkit_registers_tools(devkit):
     assert devkit.tools() == [
         "commit_style", "conventions", "find_comments", "find_duplication", "find_format", "find_hardcoded",
-        "find_inconsistent", "find_limits",
+        "find_inconsistent", "find_limits", "review",
     ]
+
+
+def test_find_hardcoded_skips_members_links_selectors_and_token_definitions(devkit, tmp_path):
+    (tmp_path / "store.ts").write_text(
+        "class S {\n  #add = 1;\n  run() { return this.#add; }\n}\nconst link = 'https://example.org/page#bad';\n"
+        'const accent = "#e9b44c";\nconst id = 0x1a45dfa3;\nconst tint = 0x80ff0000;\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "View.svelte").write_text(
+        '<script>\n  const ok = true;\n</script>\n<a href="#bad">x</a>\n<svg><path fill="url(#abc)" /></svg>\n'
+        "<style>\n  #add {\n    --accent: #fff;\n    color: #123456;\n  }\n</style>\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "lib.rs").write_text(
+        '#[derive(Debug)]\nstruct A;\nconst R: &str = r#"x"#;\n#[cfg(test)]\nconst C: &str = "#ff0000";\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "colors.ts").write_text('export const fixture = "#123456";\n', encoding="utf-8")
+    report = devkit.call("find_hardcoded", path=str(tmp_path))
+    assert report["scanned_files"] == 3
+    assert sorted((hit["file"], hit["line"]) for hit in report["hits"]) == [
+        ("View.svelte", 9), ("store.ts", 6), ("store.ts", 8),
+    ]
+
+
+def test_find_duplication_joins_consecutive_windows(devkit, tmp_path):
+    body = "".join(f"value_{index} = compute({index})\n" for index in range(8))
+    for name in ("a.py", "b.py"):
+        (tmp_path / name).write_text(body, encoding="utf-8")
+    report = devkit.call("find_duplication", path=str(tmp_path))
+    assert report["duplicate_blocks"] == 1 and report["blocks"][0]["lines"] == 8
+
+
+def test_review_reports_only_what_the_change_introduced(devkit, tmp_path):
+    def git(*args):
+        identity = ["-c", "user.name=test", "-c", "user.email=test@example.org"]
+        subprocess.run(["git", *identity, "-C", str(tmp_path), *args], check=True, capture_output=True)
+
+    git("init", "-q")
+    (tmp_path / "app.ts").write_text("// old note\nexport const a = 1;\n", encoding="utf-8")
+    git("add", ".")
+    git("commit", "-q", "-m", "init")
+    (tmp_path / "app.ts").write_text(
+        '// old note\nexport const a = 1;\n// new note\nexport const color = "#123456";\n', encoding="utf-8"
+    )
+    (tmp_path / "fresh.ts").write_text("// fresh note\nexport const b = 2;\n", encoding="utf-8")
+    report = devkit.call("review", path=str(tmp_path))
+    assert (report["against"], report["changed_files"], report["reviewed_files"]) == ("HEAD", 2, 2)
+    assert [(hit["file"], hit["line"]) for hit in report["introduced"]["comments"]] == [("app.ts", 3), ("fresh.ts", 1)]
+    assert [(hit["file"], hit["line"]) for hit in report["introduced"]["hardcoded"]] == [("app.ts", 4)]
+    assert report["already_there"]["comments"] == 1 and report["introduced_count"] == 3
+    assert "bad revision" in devkit.result("review", path=str(tmp_path), base="nowhere").content[0].text
+    smuggled = devkit.result("review", path=str(tmp_path), base=f"--output={tmp_path / 'written.txt'}")
+    assert smuggled.is_error and not (tmp_path / "written.txt").exists()
+    assert devkit.call("review", path=str(tmp_path), base="HEAD")["introduced_count"] == 3
 
 
 def test_conventions_tool_lists_every_topic_in_its_description(rust_binary):

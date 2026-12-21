@@ -1,6 +1,7 @@
 mod guide;
 mod imaging;
 mod pixels;
+mod sheets;
 mod spec;
 
 use std::error::Error;
@@ -62,9 +63,52 @@ struct ToGridArgs {
 #[derive(Deserialize, JsonSchema)]
 #[schemars(crate = "rmcp::schemars")]
 struct PreviewArgs {
+    #[serde(default)]
     paths: Vec<String>,
     #[serde(default)]
+    folder: String,
+    #[serde(default)]
     scale: i64,
+    #[serde(default)]
+    out_dir: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+struct PatchArgs {
+    path: String,
+    edits: String,
+    #[serde(default)]
+    palette: String,
+    #[serde(default)]
+    out: String,
+    #[serde(default)]
+    out_dir: String,
+    #[serde(default)]
+    scale: i64,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+struct CompareArgs {
+    before: Vec<String>,
+    after: Vec<String>,
+    #[serde(default)]
+    scale: i64,
+    #[serde(default)]
+    out_dir: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+struct AnimateArgs {
+    frames: Vec<String>,
+    #[serde(default = "eight_frames")]
+    fps: i64,
+    #[serde(default)]
+    scale: i64,
+    #[serde(default)]
+    out: String,
     #[serde(default)]
     out_dir: String,
 }
@@ -110,7 +154,12 @@ fn five_steps() -> i64 {
     5
 }
 
+fn eight_frames() -> i64 {
+    8
+}
+
 const PNG: &str = "png";
+const GIF: &str = "gif";
 
 fn image_block(path: &Path) -> Result<ContentBlock, String> {
     let bytes = fs::read(path).map_err(|error| format!("{}: {error}", path_text(path)))?;
@@ -158,7 +207,15 @@ fn from_grid(args: &FromGridArgs) -> Result<CallToolResult, String> {
 }
 
 fn preview(args: &PreviewArgs) -> Result<CallToolResult, String> {
-    let picture = imaging::montage(&args.paths, args.scale)?;
+    let mut paths = args.paths.clone();
+    if !args.folder.is_empty() {
+        paths.extend(sheets::folder_pngs(&args.folder)?);
+    }
+    let loaded = paths
+        .iter()
+        .map(|path| imaging::load(path))
+        .collect::<Result<Vec<_>, _>>()?;
+    let picture = imaging::montage_of(&loaded, args.scale)?;
     let path = compat::scratch("montage", PNG, &args.out_dir)?;
     imaging::save(&picture, &path)?;
     let line = format!(
@@ -166,10 +223,83 @@ fn preview(args: &PreviewArgs) -> Result<CallToolResult, String> {
         path_text(&path),
         picture.width(),
         picture.height(),
-        args.paths.len()
+        paths.len()
+    );
+    let mut blocks = vec![image_block(&path)?, ContentBlock::text(line)];
+    if !args.folder.is_empty() {
+        let listed: Vec<Value> = paths
+            .iter()
+            .zip(&loaded)
+            .map(|(source, picture)| sheets::describe(source, picture))
+            .collect();
+        let listing = json!({"order": "left to right, top to bottom", "sprites": listed});
+        blocks.push(ContentBlock::text(listing.to_string()));
+    }
+    Ok(CallToolResult::success(blocks))
+}
+
+fn patch(args: &PatchArgs) -> Result<CallToolResult, String> {
+    let before = imaging::load(&args.path)?;
+    let palette = if args.palette.is_empty() {
+        sheets::index_palette(&before)
+    } else {
+        compat::json_dict(&args.palette)?
+    };
+    let edits: Value = serde_json::from_str(&args.edits).map_err(|error| format!("edits: {error}"))?;
+    let mut after = before.clone();
+    let changed = sheets::patch(&mut after, &edits, &palette)?;
+    let target = if args.out.is_empty() {
+        compat::scratch("patched", PNG, &args.out_dir)?
+    } else {
+        PathBuf::from(&args.out)
+    };
+    imaging::save(&after, &target)?;
+    let picture = imaging::montage_of(&[before, after], args.scale)?;
+    let preview = compat::scratch("patch", PNG, &args.out_dir)?;
+    imaging::save(&picture, &preview)?;
+    let line = format!(
+        "path={} mime=image/png changed={changed} preview={} (before, after)",
+        path_text(&target),
+        path_text(&preview)
+    );
+    Ok(CallToolResult::success(vec![
+        image_block(&preview)?,
+        ContentBlock::text(line),
+    ]))
+}
+
+fn compare(args: &CompareArgs) -> Result<CallToolResult, String> {
+    let (picture, report) = sheets::compare(&args.before, &args.after, args.scale)?;
+    let path = compat::scratch("compare", PNG, &args.out_dir)?;
+    imaging::save(&picture, &path)?;
+    let line = format!(
+        "path={} mime=image/png size={}x{} layout=before row, after row, then each pair at 1x",
+        path_text(&path),
+        picture.width(),
+        picture.height()
     );
     Ok(CallToolResult::success(vec![
         image_block(&path)?,
+        ContentBlock::text(line),
+        ContentBlock::text(json!({"pairs": report}).to_string()),
+    ]))
+}
+
+fn animate(args: &AnimateArgs) -> Result<CallToolResult, String> {
+    let target = if args.out.is_empty() {
+        compat::scratch("animation", GIF, &args.out_dir)?
+    } else {
+        PathBuf::from(&args.out)
+    };
+    let (side, frames) = sheets::animate(&args.frames, args.fps, args.scale, &target)?;
+    let bytes = fs::read(&target).map_err(|error| format!("{}: {error}", path_text(&target)))?;
+    let line = format!(
+        "path={} mime=image/gif size={side}x{side} frames={frames} fps={}",
+        path_text(&target),
+        args.fps.max(1)
+    );
+    Ok(CallToolResult::success(vec![
+        ContentBlock::image(STANDARD.encode(bytes), "image/gif"),
         ContentBlock::text(line),
     ]))
 }
@@ -238,10 +368,41 @@ impl Pixelart {
 
     #[tool(
         description = "Upscale one or more PNGs with NEAREST on a checkerboard for inspection (never blurs).\n\
-        Returns the montage image + a 'path=' line. scale=0 auto-scales to ~512px."
+        Returns the montage image + a 'path=' line. scale=0 auto-scales to ~512px. `folder` adds every PNG\n\
+        under it (up to 200, sorted by path): the sheet of a whole sprite set, listed with each sprite's\n\
+        size, content box and colors in montage order."
     )]
     fn preview(&self, Parameters(args): Parameters<PreviewArgs>) -> CallToolResult {
         preview(&args).unwrap_or_else(failed)
+    }
+
+    #[tool(
+        description = "Edit an existing PNG by rows instead of redrawing it: `edits` is JSON [[x, y, \"cells\"], ...],\n\
+        each a run of cells written from (x, y) to the right, where '.' clears a pixel, ' ' keeps it and any\n\
+        other symbol is a palette key. `palette` is JSON {symbol: '#rrggbb'}; without it the keys are the ones\n\
+        to_grid(fmt='index') reports for this image. Writes to `out`, or to a temp file when it is empty (pass\n\
+        the source path to edit in place), and returns the before/after preview with the changed count."
+    )]
+    fn patch(&self, Parameters(args): Parameters<PatchArgs>) -> CallToolResult {
+        patch(&args).unwrap_or_else(failed)
+    }
+
+    #[tool(
+        description = "Compare sprites before and after a change: `before` and `after` are paired lists of PNGs.\n\
+        One image shows the before row and the after row upscaled, then each pair side by side at 1x; the\n\
+        text gives per image its size, content box and colors, and the pixels that changed when the sizes match."
+    )]
+    fn compare(&self, Parameters(args): Parameters<CompareArgs>) -> CallToolResult {
+        compare(&args).unwrap_or_else(failed)
+    }
+
+    #[tool(
+        description = "Play frames as an animated GIF to check a walk cycle or an effect: `frames` are PNG paths in\n\
+        order, `fps` frames per second (default 8), on the inspection checkerboard, upscaled like preview.\n\
+        Writes to `out` or a temp file and returns the GIF."
+    )]
+    fn animate(&self, Parameters(args): Parameters<AnimateArgs>) -> CallToolResult {
+        animate(&args).unwrap_or_else(failed)
     }
 
     #[tool(
@@ -274,10 +435,12 @@ impl Pixelart {
 
 #[tool_handler(
     name = "pixelart",
-    instructions = "Pixel art by data: build a sprite from a spec, then inspect and verify it. Any size, \
-    engine-agnostic.\nTools: pixel_guide, search_reference, render_sprite, from_grid, to_grid, preview, palette, \
-    check.\nReach for it when the subject is pixel art -- a character, creature, item or tile. Read pixel_guide \
-    first; previews verify the result, they are never the drawing method."
+    instructions = "Pixel art by data: build a sprite from a spec or edit an existing one by rows, then inspect and \
+    verify it. Any size, engine-agnostic.\nTools: pixel_guide, search_reference, render_sprite, from_grid, to_grid, \
+    patch, preview, compare, animate, palette, check.\nReach for it when the subject is pixel art -- a character, \
+    creature, item or tile. Read pixel_guide first; to change a sprite that exists, read it with to_grid and change \
+    it with patch rather than redrawing it, and show compare before replacing the original. Previews verify the \
+    result, they are never the drawing method."
 )]
 impl ServerHandler for Pixelart {}
 

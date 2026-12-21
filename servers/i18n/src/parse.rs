@@ -13,7 +13,7 @@ pub type Catalog = IndexMap<String, Locale>;
 pub type Roots = IndexMap<String, BTreeSet<String>>;
 
 static PLURAL_SUFFIX: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"_(zero|one|two|few|many|other)(?=\n?$)").expect("plural suffix pattern"));
+    LazyLock::new(|| Regex::new(r"_(?i:(zero|one|two|few|many|other))(?=\n?$)").expect("plural suffix pattern"));
 const BASE_CANDIDATES: [&str; 3] = ["en_us", "en", "en_US"];
 const JSON_SUFFIX: &str = ".json";
 
@@ -71,7 +71,7 @@ pub fn plural_form(key: &str) -> String {
         .ok()
         .flatten()
         .and_then(|found| found.get(1))
-        .map(|form| form.as_str().to_string())
+        .map(|form| form.as_str().to_lowercase())
         .unwrap_or_default()
 }
 
@@ -194,6 +194,10 @@ mod tests {
         assert_eq!(base_key("status_other_thing"), "status_other_thing");
         assert_eq!(plural_form("units_many"), "many");
         assert_eq!(plural_form("units"), "");
+        assert_eq!(
+            (base_key("AGENTS_COUNT_FEW"), plural_form("AGENTS_COUNT_FEW")),
+            ("AGENTS_COUNT".into(), "few".into())
+        );
     }
 
     #[test]

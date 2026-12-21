@@ -7,9 +7,9 @@ use compat::{PyText, clip, file_name, py_join, py_path, read_text, relative_nati
 use fancy_regex::Regex;
 use serde_json::{Map, Value, json};
 
-use crate::analyze::{DETAIL_LIMIT, SUMMARY_LIMIT, fragments, skipped, vendored};
+use crate::analyze::{DETAIL_LIMIT, SUMMARY_LIMIT, exercise, fragments, skipped, vendored};
 
-const EXTENSIONS: [&str; 19] = [
+pub const EXTENSIONS: [&str; 19] = [
     ".py", ".sql", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".java", ".kt", ".kts", ".go", ".rs", ".cs",
     ".prisma", ".rb", ".php", ".dart", ".swift",
 ];
@@ -21,7 +21,7 @@ const MIGRATION_DIRS: [&str; 6] = [
     "migrate",
     "db_migrations",
 ];
-const KINDS: [&str; 6] = [
+pub const KINDS: [&str; 6] = [
     "truncating_pad",
     "two_digit_year",
     "short_identifier",
@@ -118,11 +118,6 @@ static NOT_ISSUED: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"(?i)tax|vat|national|passport|document|_(?:type|kind|status)$"));
 static RANDOM_BOUND: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)random\(\)\s*\*\s*(\d+)"));
 static LITERAL: LazyLock<Regex> = LazyLock::new(|| pattern(r#"\A(?:'[^']*'|"[^"]*"|\d+)(?=\n?\z)"#));
-static EXERCISE: LazyLock<Regex> = LazyLock::new(|| {
-    pattern(
-        r"(?i)(?:^|[\\/_.-])(?:tests?|specs?|fixtures?|seeds?|seeder|seeding|smoke|mocks?|stubs?|e2e)(?:$|[\\/_.-])",
-    )
-});
 static SELECT: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)\bSELECT\b"));
 static GROWING: LazyLock<Regex> = LazyLock::new(|| {
     pattern(
@@ -473,7 +468,7 @@ pub fn find_limits(path: &str, exclude: &str, detail: bool) -> Result<Value, Str
             py_path(path)
         };
         let full = if is_dir { py_join(path, &rel) } else { py_path(path) };
-        if vendored(&full, &fragments) || hit(&EXERCISE, &rel) {
+        if vendored(&full, &fragments) || exercise(&rel) {
             continue;
         }
         scanned += 1;

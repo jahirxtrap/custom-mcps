@@ -1,7 +1,7 @@
 {
   "name": "pixelart",
-  "version": "0.3.1",
-  "description": "Draw, inspect and verify pixel art by data, any size, with an upscaled preview you can actually read.",
+  "version": "0.4.0",
+  "description": "Draw, edit, inspect and verify pixel art by data, any size: row patches on existing sprites, before and after sheets, folder sheets and animated previews you can actually read.",
   "author": {
     "name": "jahirtrap",
     "url": "https://github.com/jahirxtrap"

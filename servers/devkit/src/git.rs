@@ -8,13 +8,97 @@ use indexmap::IndexMap;
 use serde_json::{Map, Value, json};
 
 const RECENT: usize = 10;
+const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+const NEW_FILE: (usize, usize) = (1, usize::MAX);
 
 static CONVENTIONAL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\A(feat|fix|chore|refactor|docs|test|perf|build|ci|style|revert)(\([^)]+\))?!?:").expect("pattern")
 });
+static HUNK: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\A@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@").expect("pattern"));
+
+pub type Changes = IndexMap<String, Vec<(usize, usize)>>;
 
 fn folder(path: &str) -> &str {
     if path.is_empty() { "." } else { path }
+}
+
+fn run(folder: &str, args: &[&str]) -> Result<String, String> {
+    let output = Command::new("git")
+        .args(["--no-pager", "-c", "core.quotepath=off", "-C", folder])
+        .args(args)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|error| format!("git: {error}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "git {}: {}",
+            args.join(" "),
+            String::from_utf8_lossy(&output.stderr).py_strip()
+        ));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"))
+}
+
+pub fn toplevel(path: &str) -> Result<String, String> {
+    run(folder(path), &["rev-parse", "--show-toplevel"]).map(|text| text.py_strip().to_string())
+}
+
+fn hunk(line: &str) -> Option<(usize, usize)> {
+    let found = HUNK.captures(line).ok().flatten()?;
+    let start: usize = found.get(1)?.as_str().parse().ok()?;
+    let count: usize = found.get(2).map_or(Some(1), |count| count.as_str().parse().ok())?;
+    (count > 0).then(|| (start, start + count - 1))
+}
+
+fn revision(root: &str, wanted: &str) -> Result<String, String> {
+    if wanted.starts_with('-') {
+        return Err(format!("base must be a branch, tag or commit, not '{wanted}'"));
+    }
+    let commit = format!("{wanted}^{{commit}}");
+    run(root, &["rev-parse", "--verify", "--quiet", "--end-of-options", &commit])
+        .map(|sha| sha.py_strip().to_string())
+        .map_err(|_| format!("bad revision '{wanted}': no such branch, tag or commit"))
+}
+
+pub fn changes(root: &str, base: &str) -> Result<(String, Changes), String> {
+    let (against, resolved) = if !base.is_empty() {
+        (base.to_string(), revision(root, base)?)
+    } else if let Ok(head) = revision(root, "HEAD") {
+        ("HEAD".to_string(), head)
+    } else {
+        (EMPTY_TREE.to_string(), EMPTY_TREE.to_string())
+    };
+    let diff = run(
+        root,
+        &[
+            "diff",
+            "-U0",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-renames",
+            "--src-prefix=a/",
+            "--dst-prefix=b/",
+            "--end-of-options",
+            &resolved,
+            "--",
+        ],
+    )?;
+    let mut changed = Changes::new();
+    let mut current: Option<String> = None;
+    for line in diff.lines() {
+        if let Some(target) = line.strip_prefix("+++ ") {
+            current = target.strip_prefix("b/").map(String::from);
+        } else if let (Some(file), Some(range)) = (&current, hunk(line)) {
+            changed.entry(file.clone()).or_default().push(range);
+        }
+    }
+    for file in run(root, &["ls-files", "--others", "--exclude-standard"])?.lines() {
+        if !file.is_empty() {
+            changed.insert(file.to_string(), vec![NEW_FILE]);
+        }
+    }
+    Ok((against, changed))
 }
 
 pub fn recent_subjects(path: &str, count: i64) -> Result<Vec<String>, String> {

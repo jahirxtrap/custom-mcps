@@ -89,14 +89,51 @@ def test_check_structure(modkit, workspace, tmp_path):
     assert any("Java 25" in issue for issue in mismatch["issues"])
 
 
+def _prefixed(folder, modid):
+    bad = folder / "fabric" / "src" / "main" / "java" / "com" / "x" / "Bad.java"
+    bad.parent.mkdir(parents=True, exist_ok=True)
+    bad.write_text(f"package com.x;\nclass Bad {{ int {modid}$field; }}\n", encoding="utf-8")
+
+
 def test_check_structure_mixins_parity_and_modid_prefix(modkit, tmp_path):
     folder = _make_mod(tmp_path, "Mix", "mix", "26.2", 25)
+    _make_mod(tmp_path, "Plain", "plain", "26.2", 25)
+    _make_mod(tmp_path, "Other", "other", "26.2", 25)
     (_resources(folder, "fabric") / "mix.mixins.json").write_text("{}", encoding="utf-8")
-    bad = folder / "fabric" / "src" / "main" / "java" / "com" / "x" / "Bad.java"
-    bad.write_text("package com.x;\nclass Bad { int mix$field; }\n", encoding="utf-8")
-    issues = modkit.call("check_structure", path=str(folder))["issues"]
-    assert "forge missing mix.mixins.json (other loaders have it)" in issues
-    assert any("'mix$' prefix" in issue for issue in issues)
+    _prefixed(folder, "mix")
+    report = modkit.call("check_structure", path=str(folder))
+    assert "forge missing mix.mixins.json (other loaders have it)" in report["issues"]
+    assert any("'mix$' prefix" in issue and "2 of 2" in issue for issue in report["issues"])
+    assert report["conventions"]["modid_prefix"] == {"value": False, "agree": 2, "of": 2}
+
+
+def test_conventions_come_from_the_workspace_not_from_a_fixed_rule(modkit, tmp_path):
+    for name in ("alpha", "beta", "gamma"):
+        project = tmp_path / name
+        (project / "common" / "src" / "main" / "java" / "com" / name).mkdir(parents=True)
+        (project / "common" / "src" / "main" / "java" / "com" / name / "Shared.java").write_text("class Shared {}\n")
+        for loader in ("fabric", "neoforge"):
+            (project / loader / "src" / "main" / "java").mkdir(parents=True)
+        (project / "settings.gradle.kts").write_text('include("common")\n', encoding="utf-8")
+        (project / "build.gradle.kts").write_text("plugins {}\n", encoding="utf-8")
+        (project / "gradle.properties").write_text(f"mod_id={name}\nminecraft_version=1.21.1\n", encoding="utf-8")
+        lang = project / "common" / "src" / "main" / "resources" / "assets" / name / "lang"
+        lang.mkdir(parents=True)
+        for locale in ("en_us", "es_es"):
+            (lang / f"{locale}.json").write_bytes(b'{"a": "b"}\n')
+        _prefixed(project, name)
+    gamma = tmp_path / "gamma" / "common" / "src" / "main" / "resources" / "assets" / "gamma" / "lang"
+    (gamma / "de_de.json").write_bytes(b'{"a": "b"}')
+    mods = modkit.call("list_mods", root=str(tmp_path))
+    assert [(mod["mod"], mod["latest"]["version"], mod["latest"]["loaders"]) for mod in mods] == [
+        ("alpha", "1.21.1", ["fabric", "neoforge"]), ("beta", "1.21.1", ["fabric", "neoforge"]),
+        ("gamma", "1.21.1", ["fabric", "neoforge"]),
+    ]
+    structure = modkit.call("check_structure", path=str(tmp_path / "gamma"))
+    assert structure["issues"] == [] and structure["conventions"]["java_in_common"]["value"] is True
+    json_report = modkit.call("check_json", path=str(tmp_path / "gamma"))
+    assert json_report["conventions"]["trailing_newline"]["value"] is True
+    assert [violation["problems"] for violation in json_report["violations"]] == [["no trailing newline"]]
 
 
 def test_check_json(modkit, workspace):

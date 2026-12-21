@@ -11,9 +11,9 @@ use crate::pixels::{Grid, NEIGHBORS, hex_to_rgb};
 
 const DARK: Rgba<u8> = Rgba([74, 74, 86, 255]);
 const LIGHT: Rgba<u8> = Rgba([94, 94, 108, 255]);
-const BACKGROUND: Rgba<u8> = Rgba([38, 38, 46, 255]);
+pub const BACKGROUND: Rgba<u8> = Rgba([38, 38, 46, 255]);
 const TARGET: u32 = 512;
-const PAD: u32 = 8;
+pub const PAD: u32 = 8;
 const PRECISION_BITS: u32 = 7;
 const FLOATING_SHOWN: usize = 32;
 const SYMBOLS: u32 = 26;
@@ -28,32 +28,39 @@ fn hex(pixel: &Rgba<u8>) -> String {
     format!("#{:02x}{:02x}{:02x}", pixel[0], pixel[1], pixel[2])
 }
 
+pub fn symbols_of(picture: &RgbaImage) -> IndexMap<String, String> {
+    let mut symbols: IndexMap<String, String> = IndexMap::new();
+    for pixel in picture.pixels().filter(|pixel| pixel[3] != 0) {
+        let count = symbols.len() as u32;
+        symbols.entry(hex(pixel)).or_insert_with(|| {
+            if count < SYMBOLS {
+                char::from_u32('a' as u32 + count).unwrap_or('?').to_string()
+            } else {
+                count.to_string()
+            }
+        });
+    }
+    symbols
+}
+
 pub fn image_to_payload(path: &str, fmt: &str) -> Result<Value, String> {
     let picture = load(path)?;
     let rows = picture.rows();
     if fmt == "index" {
-        let mut symbols: IndexMap<String, String> = IndexMap::new();
-        let mut grid = Vec::new();
-        for row in rows {
-            let mut cells = Vec::new();
-            for pixel in row {
-                if pixel[3] == 0 {
-                    cells.push(".".to_string());
-                    continue;
-                }
-                let key = hex(pixel);
-                let count = symbols.len() as u32;
-                let symbol = symbols.entry(key).or_insert_with(|| {
-                    if count < SYMBOLS {
-                        char::from_u32('a' as u32 + count).unwrap_or('?').to_string()
+        let symbols = symbols_of(&picture);
+        let grid: Vec<Vec<String>> = picture
+            .rows()
+            .map(|row| {
+                row.map(|pixel| {
+                    if pixel[3] == 0 {
+                        ".".to_string()
                     } else {
-                        count.to_string()
+                        symbols[&hex(pixel)].clone()
                     }
-                });
-                cells.push(symbol.clone());
-            }
-            grid.push(cells);
-        }
+                })
+                .collect()
+            })
+            .collect();
         let palette: Map<String, Value> = symbols.into_iter().map(|(key, symbol)| (symbol, json!(key))).collect();
         return Ok(json!({"size": picture.width(), "format": "index", "palette": palette, "grid": grid}));
     }
@@ -202,21 +209,57 @@ fn composite(under: &Rgba<u8>, over: &Rgba<u8>) -> Rgba<u8> {
     Rgba([channel(0), channel(1), channel(2), div255(out_alpha + 0x80) as u8])
 }
 
-pub fn montage(paths: &[String], scale: i64) -> Result<RgbaImage, String> {
-    let loaded = paths.iter().map(|path| load(path)).collect::<Result<Vec<_>, _>>()?;
-    if loaded.is_empty() {
-        return Err("no images to preview".into());
-    }
-    let native = loaded
+pub fn native_side(pictures: &[RgbaImage]) -> u32 {
+    pictures
         .iter()
         .map(|picture| picture.width().max(picture.height()))
         .max()
-        .unwrap_or(1);
-    let factor = if scale > 0 {
-        u32::try_from(scale).map_err(|error| error.to_string())?
+        .unwrap_or(1)
+}
+
+pub fn factor_for(native: u32, scale: i64) -> Result<u32, String> {
+    if scale > 0 {
+        u32::try_from(scale).map_err(|error| error.to_string())
     } else {
-        (TARGET / native.max(1)).max(1)
-    };
+        Ok((TARGET / native.max(1)).max(1))
+    }
+}
+
+pub fn draw_cell(out: &mut RgbaImage, picture: &RgbaImage, left: u32, top: u32, cell: u32, factor: u32) {
+    let (scaled_width, scaled_height) = (picture.width() * factor, picture.height() * factor);
+    let (offset_x, offset_y) = (
+        cell.saturating_sub(scaled_width) / 2,
+        cell.saturating_sub(scaled_height) / 2,
+    );
+    for y in 0..cell {
+        for x in 0..cell {
+            let checker = if ((x / factor) + (y / factor)).is_multiple_of(2) {
+                LIGHT
+            } else {
+                DARK
+            };
+            let inside =
+                (offset_x..offset_x + scaled_width).contains(&x) && (offset_y..offset_y + scaled_height).contains(&y);
+            let pixel = if inside {
+                composite(
+                    &checker,
+                    picture.get_pixel((x - offset_x) / factor, (y - offset_y) / factor),
+                )
+            } else {
+                checker
+            };
+            let placed = composite(out.get_pixel(left + x, top + y), &pixel);
+            out.put_pixel(left + x, top + y, placed);
+        }
+    }
+}
+
+pub fn montage_of(loaded: &[RgbaImage], scale: i64) -> Result<RgbaImage, String> {
+    if loaded.is_empty() {
+        return Err("no images to preview".into());
+    }
+    let native = native_side(loaded);
+    let factor = factor_for(native, scale)?;
     let cell = native * factor;
     let count = loaded.len() as u32;
     let columns = count.min((f64::from(count).sqrt().round_ties_even() as u32).max(1));
@@ -224,35 +267,18 @@ pub fn montage(paths: &[String], scale: i64) -> Result<RgbaImage, String> {
     let mut out = RgbaImage::from_pixel(columns * (cell + PAD) + PAD, rows * (cell + PAD) + PAD, BACKGROUND);
     for (index, picture) in loaded.iter().enumerate() {
         let index = index as u32;
-        let (scaled_width, scaled_height) = (picture.width() * factor, picture.height() * factor);
-        let (offset_x, offset_y) = ((cell - scaled_width) / 2, (cell - scaled_height) / 2);
         let (left, top) = (
             PAD + (index % columns) * (cell + PAD),
             PAD + (index / columns) * (cell + PAD),
         );
-        for y in 0..cell {
-            for x in 0..cell {
-                let checker = if ((x / factor) + (y / factor)) % 2 == 0 {
-                    LIGHT
-                } else {
-                    DARK
-                };
-                let inside = (offset_x..offset_x + scaled_width).contains(&x)
-                    && (offset_y..offset_y + scaled_height).contains(&y);
-                let pixel = if inside {
-                    composite(
-                        &checker,
-                        picture.get_pixel((x - offset_x) / factor, (y - offset_y) / factor),
-                    )
-                } else {
-                    checker
-                };
-                let placed = composite(out.get_pixel(left + x, top + y), &pixel);
-                out.put_pixel(left + x, top + y, placed);
-            }
-        }
+        draw_cell(&mut out, picture, left, top, cell, factor);
     }
     Ok(out)
+}
+
+pub fn montage(paths: &[String], scale: i64) -> Result<RgbaImage, String> {
+    let loaded = paths.iter().map(|path| load(path)).collect::<Result<Vec<_>, _>>()?;
+    montage_of(&loaded, scale)
 }
 
 pub fn save(picture: &RgbaImage, path: &Path) -> Result<(), String> {

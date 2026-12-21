@@ -10,6 +10,7 @@ use image::{Rgba, RgbaImage};
 use pyworker::Answer;
 use serde_json::{Value, json};
 
+use crate::analysis::{Loudness, Spectrum, loudness, notes, spectrum};
 use crate::synth::{pairwise_sum, peak};
 
 const WORKER: &str = "sfxworker";
@@ -72,6 +73,8 @@ pub struct Report {
     pub rms: f64,
     pub clipping_samples: usize,
     pub lead_silence: f64,
+    pub loudness: Loudness,
+    pub spectrum: Option<Spectrum>,
 }
 
 impl Report {
@@ -83,6 +86,13 @@ impl Report {
             "rms": self.rms,
             "clipping_samples": self.clipping_samples,
             "lead_silence": self.lead_silence,
+            "lufs": self.loudness.integrated,
+            "momentary_max_lufs": self.loudness.momentary_max,
+            "centroid_hz": self.spectrum.as_ref().map(|found| found.centroid_hz),
+            "tonal_share": self.spectrum.as_ref().map(|found| found.tonal_share),
+            "bright_share": self.spectrum.as_ref().map(|found| found.bright_share),
+            "drone_hz": self.spectrum.as_ref().and_then(|found| found.drone_hz),
+            "notes": self.spectrum.as_ref().map(notes).unwrap_or_default(),
         })
     }
 }
@@ -396,6 +406,11 @@ pub fn inspect(clip: &Clip) -> Report {
             rms: 0.0,
             clipping_samples: 0,
             lead_silence: 0.0,
+            loudness: Loudness {
+                integrated: None,
+                momentary_max: None,
+            },
+            spectrum: None,
         };
     }
     let rate = clip.sample_rate as f64;
@@ -410,6 +425,8 @@ pub fn inspect(clip: &Clip) -> Report {
         rms: compat::round_to(rms, DIGITS),
         clipping_samples: samples.iter().filter(|value| value.abs() >= CLIPPING).count(),
         lead_silence: compat::round_to(lead, DIGITS),
+        loudness: loudness(samples, clip.sample_rate),
+        spectrum: spectrum(samples, clip.sample_rate),
     }
 }
 

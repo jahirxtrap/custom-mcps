@@ -48,6 +48,26 @@ def test_check_flags_the_door_and_the_palette(buildkit):
     assert "6 colors" in buildkit.call("check", spec=json.dumps({"type": "group", "parts": parts}))["issues"][0]
 
 
+def test_groups_take_round_and_ball_parts_turned_repeated_and_mirrored(buildkit, tmp_path):
+    parts = [
+        {"round": {"radius": 0.25, "height": 2, "sides": 6}, "at": [2, 0, 0], "radial": {"count": 4}},
+        {"round": {"radius": [1.2, 0.8], "height": 1.4, "sides": 5, "taper": 0}, "at": [0, 0, 0]},
+        {"ball": {"radius": [0.6, 0.4, 0.6], "sides": 6, "rings": 3}, "at": [1, 0.6, 1], "mirror": ["x", "z"]},
+        {"box": [0.5, 0.5, 0.5], "at": [-2, 0.25, -2], "repeat": {"count": 3, "step": [2, 0, 0]}},
+        {"box": [0.5, 0.5, 0.5], "at": [0, 0.25, 2], "rotate": 45},
+    ]
+    spec = {"type": "group", "parts": parts}
+    rendered = buildkit.result("render_preview", spec=json.dumps({**spec, "out": str(tmp_path / "set.png")}))
+    assert not rendered.is_error and Image.open(tmp_path / "set.png").getextrema()[3] == (0, 255)
+    built = buildkit.call("godot_def", spec=json.dumps(spec))["def"]["parts"]
+    boxes = [part for part in built if "box" in part]
+    assert [box["at"] for box in boxes] == [[-2.0, 0.25, -2.0], [0.0, 0.25, -2.0], [2.0, 0.25, -2.0]]
+    column, cone, ball, turned = 6 * 4, 5 * 2, 6 + 6 * 2 + 6, 12
+    assert len(built) - len(boxes) == 4 * column + cone + 4 * ball + turned
+    bad = buildkit.result("render_preview", spec=json.dumps({"type": "group", "parts": [{**parts[0], "mirror": "w"}]}))
+    assert bad.is_error and "mirror axis" in bad.content[0].text
+
+
 def test_godot_def_hands_a_building_or_primitives(buildkit):
     house = buildkit.call("godot_def", spec=json.dumps({"type": "building", "footprint": [6, 5], "door": "north"}))
     assert house["format"] == "house_builder"

@@ -38,8 +38,19 @@ designs and previews that spec, and `godot_def` emits it in the same shape.
   "foliage": [ { "shape": "cone", "radius": 1.4, "height": 2.0, "y": 2.5 } ],
   "palette": { "trunk": "#5a3b2a", "leaves": "#3a6b3a" } }
 // group (explicit primitives)
-{ "type": "group", "parts": [ { "box": [1, 2, 1], "at": [0, 1, 0], "color": "#888" } ] }
+{ "type": "group", "parts": [
+  { "box": [1, 2, 1], "at": [0, 1, 0], "color": "#888", "rotate": 30 },
+  { "round": { "radius": [1.2, 0.8], "height": 1.4, "sides": 7, "taper": 0 }, "at": [0, 0, 0] },
+  { "ball": { "radius": [0.6, 0.4, 0.6], "sides": 7, "rings": 4 }, "at": [1, 0.6, 1], "mirror": ["x", "z"] },
+  { "round": { "radius": 0.25, "height": 2.6 }, "at": [2.4, 0, 0], "radial": { "count": 8 } },
+  { "box": [0.5, 0.5, 0.5], "at": [-2, 0.25, -2], "repeat": { "count": 3, "step": [2, 0, 0] } } ] }
 ```
+
+A group part is a `box` (centered on `at`), a `prism`, a `tri`, a `round` (column, cone with `taper: 0`
+or oval, with as many `sides` as wanted) or a `ball` (faceted sphere or ellipsoid). Any part turns with
+`rotate` (a yaw or `[x, y, z]` degrees around `at`) and copies itself with `repeat`, `radial` (around
+the Y axis) and `mirror` (through the group origin), in that order: symmetric builds come from data,
+not from placing every copy by hand.
 
 ## The loop (same as pixelart)
 
