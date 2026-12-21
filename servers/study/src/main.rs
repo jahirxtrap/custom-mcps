@@ -151,10 +151,26 @@ fn concept_map(spec: &str, out_dir: &str) -> Result<CallToolResult, String> {
     ]))
 }
 
+fn document_suffix(format: &str) -> &'static str {
+    match format {
+        "docx" => "docx",
+        "pptx" => "pptx",
+        _ => "pdf",
+    }
+}
+
 fn render_document(spec: &str, out_dir: &str) -> Result<Value, String> {
     let data = compat::json_dict(spec)?;
     let format = py_str(data.get("format").unwrap_or(&json!("report"))).to_lowercase();
-    let target = compat::out_or_scratch(&data, &format, "pdf", out_dir)?;
+    let suffix = document_suffix(&format);
+    let target = compat::out_or_scratch(&data, &format, suffix, out_dir)?;
+    let written = compat::suffix(&compat::file_name(&target)).to_lowercase();
+    if written != format!(".{suffix}") {
+        return Err(format!(
+            "out must end in .{suffix} for format '{format}': {}",
+            path_text(&target)
+        ));
+    }
     pyworker::run(
         WORKER,
         "render_document",
@@ -173,10 +189,12 @@ fn cite(fields: &str, doi: &str) -> Result<Value, String> {
         return Ok(json!({"error": "provide 'fields' (JSON) or 'doi'"}));
     }
     let data = compat::json_dict(fields)?;
+    cite::check(&data)?;
     Ok(json!({
         "apa": cite::format_citation(&data),
         "in_text": cite::in_text_citation(&data),
         "bibtex": cite::bibtex_entry(&data),
+        "ignored": cite::ignored(&data),
     }))
 }
 
@@ -287,7 +305,8 @@ impl Study {
     #[tool(
         description = "Render a concept map / graphic organizer from a JSON spec and return the image plus a 'path='\n\
         line. Spec: {central, branches:[{label, color?, items:[str | {label, text}]}], out?}. It follows\n\
-        the anti-AI visual rules (no meta labels, 2-4 colors). The PNG goes to spec.out or out_dir/temp."
+        the anti-AI visual rules (no meta labels, 2-4 colors). The PNG goes to spec.out (a relative out\n\
+        lands in out_dir) or out_dir/temp."
     )]
     fn concept_map(&self, Parameters(args): Parameters<SpecArgs>) -> CallToolResult {
         concept_map(&args.spec, &args.out_dir).unwrap_or_else(compat::failed)
@@ -304,7 +323,10 @@ impl Study {
         subtitle?, items?, text?, image?, table?, notes?}]}. format='report' and 'slides' are the\n\
         ReportLab PDFs: report {abstract?, toc?, watermark?, palette?, font:'serif'|'sans', blocks:[...\n\
         chart|columns]} with navigable outline and 'page / total'; slides {slides:[{layout:cover|bullets|\n\
-        table|chart|closing}]} at 16:9 with progress bar and 'reveal' builds. Run template_inspect on a\n\
+        table|chart|closing}]} at 16:9 with progress bar and 'reveal' builds. A table is\n\
+        table:{header, rows} (or header and rows loose) in every format; layout aliases follow the\n\
+        layout's type, whatever its language. The file takes the format's extension (docx, pptx, pdf)\n\
+        and the answer's 'ignored' names keys no block or slide uses. Run template_inspect on a\n\
         template first."
     )]
     fn render_document(&self, Parameters(args): Parameters<SpecArgs>) -> CallToolResult {
@@ -313,8 +335,10 @@ impl Study {
 
     #[tool(
         description = "Build a citation. With 'doi': resolve it to BibTeX (uses the network). With 'fields' (JSON:\n\
-        type/authors/year/title/journal/volume/issue/pages/publisher/doi/url): return the APA 7\n\
-        reference, the in-text citation, and a BibTeX entry. type = article/book/chapter/web."
+        type/authors/year/title/journal/volume/issue/pages/publisher/editors/edition/degree/institution/\n\
+        doi/url): return the APA 7 reference, the in-text citation, a BibTeX entry and 'ignored', the\n\
+        fields the type does not use. type = article/book/chapter/thesis/report/web (online). An author\n\
+        in braces, or {\"name\": ..., \"group\": true}, is an institution and is written whole."
     )]
     fn cite(&self, Parameters(args): Parameters<CiteArgs>) -> CallToolResult {
         reply(cite(&args.fields, &args.doi))
@@ -362,7 +386,7 @@ impl Study {
         description = "Register a reference in an area's library: append a BibTeX entry and an index row, copy the\n\
         original into library/sources, and convert it to readable Markdown in library/md (txt/md by copy;\n\
         pdf read by pdfium; docx/odt/rtf/html/epub/tex via pandoc, if on PATH). 'fields' is JSON\n\
-        (type/authors/year/title/...); 'file' is an optional path to the source document."
+        (type/authors/year/title/..., as in cite); 'file' is an optional path to the source document."
     )]
     fn reference_add(&self, Parameters(args): Parameters<ReferenceArgs>) -> CallToolResult {
         reply(

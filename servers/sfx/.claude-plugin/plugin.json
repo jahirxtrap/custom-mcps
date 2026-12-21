@@ -1,6 +1,6 @@
 {
   "name": "sfx",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Synthesize sound effects (.ogg) by data, any kind, with a waveform image to check them at a glance.",
   "author": {
     "name": "jahirtrap",

@@ -12,6 +12,8 @@ from docx.oxml.ns import qn
 from docx.shared import Cm, Pt
 from docx.text.paragraph import Paragraph
 
+from .tables import cells, unused
+
 _PARAGRAPH = qn("w:p")
 _TEXT = qn("w:t")
 _TEXT_BOX = qn("w:txbxContent")
@@ -22,6 +24,16 @@ _BULLET = "List Bullet"
 _NUMBER = "List Number"
 _QUOTE = "Quote"
 _CAPTION = "Caption"
+_BLOCK_KEYS = {
+    "heading": {"type", "text", "level"},
+    "text": {"type", "text"},
+    "quote": {"type", "text"},
+    "list": {"type", "items", "ordered"},
+    "table": {"type", "header", "rows", "table", "caption"},
+    "image": {"type", "path", "width_cm", "caption"},
+    "references": {"type", "title", "items"},
+    "pagebreak": {"type"},
+}
 _GRID = "Table Grid"
 BLOCK_STYLES = (_TITLE, *_HEADING.values(), _BULLET, _NUMBER, _QUOTE, _CAPTION, _GRID)
 TEXT_LIMIT = 160
@@ -183,9 +195,12 @@ def _caption(document: Any, text: str) -> None:
         document.add_paragraph().add_run(text).italic = True
 
 
+def _block_keys(block: dict[str, Any]) -> set[str]:
+    return _BLOCK_KEYS.get(str(block.get("type", "text")).lower(), set())
+
+
 def _table(document: Any, block: dict[str, Any]) -> None:
-    header = [str(cell) for cell in block.get("header", [])]
-    rows = [[str(cell) for cell in row] for row in block.get("rows", [])]
+    header, rows = cells(block)
     if not header and not rows:
         raise ValueError("a table block needs 'header' or 'rows'")
     columns = max(len(header), *(len(row) for row in rows)) if rows else len(header)
@@ -326,4 +341,5 @@ def render_docx(spec: dict[str, Any], out: Path) -> dict[str, Any]:
         "removed": removed,
         "blocks": len(blocks),
         "paragraphs": len(document.paragraphs),
+        "ignored": unused(blocks, "blocks", _block_keys),
     }

@@ -9,11 +9,23 @@ from pptx.enum.shapes import PP_PLACEHOLDER
 from pptx.oxml.ns import qn
 from pptx.util import Inches
 
+from .tables import cells, has_table, unused
 from .word import substitution
 
 _WIDE = (Inches(13.333), Inches(7.5))
 _RUN_TEXT = qn("a:t")
 _PARAGRAPH = qn("a:p")
+_LAYOUT_TYPES = {
+    "cover": ("title",),
+    "bullets": ("obj",),
+    "section": ("secHead",),
+    "two": ("twoObj", "twoTxTwoObj"),
+    "image": ("picTx", "titleOnly"),
+    "table": ("titleOnly", "obj"),
+    "closing": ("title", "secHead"),
+    "blank": ("blank",),
+}
+_SLIDE_KEYS = {"layout", "title", "subtitle", "items", "text", "image", "table", "header", "rows", "notes"}
 _ALIASES = {
     "cover": ("title slide",),
     "bullets": ("title and content",),
@@ -49,7 +61,13 @@ def _layout(presentation: Any, wanted: Any) -> Any:
         return layouts[int(wanted)]
     key = str(wanted).strip().lower()
     names = [layout.name.lower() for layout in layouts]
-    for candidate in (key, *_ALIASES.get(key, ())):
+    if key in names:
+        return layouts[names.index(key)]
+    kinds = [layout._element.get("type") for layout in layouts]
+    for kind in _LAYOUT_TYPES.get(key, ()):
+        if kind in kinds:
+            return layouts[kinds.index(kind)]
+    for candidate in _ALIASES.get(key, ()):
         if candidate in names:
             return layouts[names.index(candidate)]
     for index, name in enumerate(names):
@@ -101,9 +119,7 @@ def _box(area: Any, slide: Any, presentation: Any) -> tuple[int, int, int, int]:
 
 
 def _fill_table(slide: Any, slide_spec: dict[str, Any], box: tuple[int, int, int, int]) -> None:
-    table_spec = slide_spec["table"]
-    header = [str(cell) for cell in table_spec.get("header", [])]
-    rows = [[str(cell) for cell in row] for row in table_spec.get("rows", [])]
+    header, rows = cells(slide_spec)
     columns = max(len(header), *(len(row) for row in rows)) if rows else len(header)
     count = len(rows) + (1 if header else 0)
     graphic = slide.shapes.add_table(count, columns, *box)
@@ -182,7 +198,7 @@ def _build(presentation: Any, slide_spec: dict[str, Any]) -> str:
             used.add(body.placeholder_format.idx)
     if slide_spec.get("image"):
         _place_image(slide, presentation, slide_spec, picture, bodies, used)
-    if slide_spec.get("table"):
+    if has_table(slide_spec):
         _place_table(slide, presentation, slide_spec, table, bodies, used)
     for shape in list(slide.placeholders):
         if shape.placeholder_format.idx not in used and shape.placeholder_format.type not in _CHROME:
@@ -230,4 +246,5 @@ def render_pptx(spec: dict[str, Any], out: Path) -> dict[str, Any]:
         "replaced": replaced,
         "slides": len(used),
         "layouts_used": used,
+        "ignored": unused(spec.get("slides", []), "slides", lambda _: _SLIDE_KEYS),
     }

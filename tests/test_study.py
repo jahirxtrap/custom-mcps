@@ -111,7 +111,18 @@ def test_cite_builds_apa_in_text_and_bibtex(study):
     report = study.call("cite", fields=json.dumps(fields))
     assert "Smith, J." in report["apa"] and "https://doi.org/10.1/x" in report["apa"]
     assert report["in_text"] == "(Smith & Lee, 2020)" and report["bibtex"].startswith("@article{smith2020,")
+    assert report["ignored"] == []
     assert study.call("cite") == {"error": "provide 'fields' (JSON) or 'doi'"}
+
+
+def test_cite_writes_institutions_whole_and_names_unused_fields(study):
+    fields = {"type": "book", "authors": [{"name": "Ministry of Education", "group": True}], "year": 2016,
+              "title": "Curriculum", "publisher": "MoE", "journal": "Not a book field"}
+    report = study.call("cite", fields=json.dumps(fields))
+    assert report["apa"] == "Ministry of Education. (2016). *Curriculum*. MoE."
+    assert report["in_text"] == "(Ministry of Education, 2016)" and report["ignored"] == ["journal"]
+    assert "author = {{Ministry of Education}}" in report["bibtex"]
+    assert "unknown type 'poem'" in study.call("cite", fields=json.dumps({"type": "poem", "title": "T"}))
 
 
 def _map(study, tmp_path: Path, spec: dict) -> tuple[bytes, str]:
@@ -192,6 +203,20 @@ def test_render_document_builds_report_and_slides_through_the_python_part(study,
         {"layout": "closing", "title": "End", "lines": ["Thanks"]}]}
     info = study.call("render_document", spec=json.dumps(slides))
     assert (info["format"], info["pages"], info["path"]) == ("slides", 4, str(tmp_path / "deck.pdf"))
+
+
+def test_render_document_names_files_after_their_format(study, tmp_path):
+    for fmt, body in (("docx", {"blocks": [{"type": "text", "text": "Hi"}]}), ("pptx", {"slides": [{"title": "Hi"}]})):
+        info = study.call("render_document", spec=json.dumps({"format": fmt, **body}), out_dir=str(tmp_path))
+        assert Path(info["path"]).suffix == f".{fmt}" and Path(info["path"]).is_file()
+    wrong = study.result("render_document", spec=json.dumps({"format": "docx", "out": str(tmp_path / "x.pdf")}))
+    assert wrong.is_error and "must end in .docx" in wrong.content[0].text
+
+
+def test_a_relative_out_lands_in_out_dir_with_an_absolute_path(study, tmp_path):
+    result = study.result("concept_map", spec=json.dumps({"central": "X", "out": "map.png"}), out_dir=str(tmp_path))
+    line = result.content[-1].text
+    assert line.startswith(f"path={tmp_path / 'map.png'} ") and (tmp_path / "map.png").is_file()
 
 
 def test_render_document_reports_what_the_python_part_refuses(study, tmp_path):
@@ -283,7 +308,10 @@ def test_workspace_status_lists_what_the_workspace_really_holds(study, tmp_path)
     ]
     templates = {"docx": ["format.docx"], "json": ["concept-map-example.json"], "typ": ["paper-apa7.typ"]}
     assert status["templates"] == templates
-    assert status["works"] == {"count": 1, "by_status": {"delivered": 1}}
+    assert status["works"] == {"count": 1, "by_status": {"delivered": 1}, "status_issues": []}
+    (tmp_path / "memory" / "works" / "2026-11-16-report.md").write_text("---\nstatus: sent\n---\n", encoding="utf-8")
+    issues = study.call("workspace_status", path=str(tmp_path))["works"]["status_issues"]
+    assert issues == ["2026-11-16-report.md: status 'sent' is not one of open, delivered, revised"]
     physics = status["areas"][0]
     assert physics["works"] == {"documents": ["essay"], "slides": ["talk"]}
     assert (physics["scripts"], physics["deliverables"]) == (1, {"docx": 1, "pptx": 1})
@@ -412,6 +440,10 @@ def test_to_pdf_says_how_to_get_a_converter_when_there_is_none(study, tmp_path):
     report = bare.call("to_pdf", path=str(source))
     assert report["available"] is False and "gotenberg_url" in report["reason"]
     assert "error" in bare.call("to_pdf", path=str(tmp_path / "missing.docx"))
+    already = tmp_path / "done.PDF"
+    already.write_bytes(b"%PDF-1.4 original")
+    assert "already a PDF" in bare.call("to_pdf", path=str(already))["error"]
+    assert already.read_bytes() == b"%PDF-1.4 original"
 
 
 @pytest.mark.parametrize("skip", [True, False])

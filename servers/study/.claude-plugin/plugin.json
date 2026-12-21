@@ -1,6 +1,6 @@
 {
   "name": "study",
-  "version": "0.8.1",
+  "version": "0.9.0",
   "description": "Academic study work by data: anti-AI writing checks, grammar check through LanguageTool, editable Word and PowerPoint on the institution's template and their PDFs, APA citations, reference links checked with an archived fallback, concept maps, typeset PDFs and decks, free-image sourcing, multi-area workspaces.",
   "author": {
     "name": "jahirtrap",
@@ -27,7 +27,7 @@
     "gotenberg_url": {
       "type": "string",
       "title": "Gotenberg server",
-      "description": "URL of a Gotenberg server, such as http://localhost:3000, that to_pdf sends Word and PowerPoint files to. Empty: LibreOffice's soffice on PATH is used instead.",
+      "description": "URL of a Gotenberg server, such as http://localhost:3000, that to_pdf sends Word and PowerPoint files to. Empty: LibreOffice's soffice on PATH is used instead. A change applies from the next session.",
       "default": ""
     },
     "openalex_mailto": {

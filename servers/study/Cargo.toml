@@ -1,6 +1,6 @@
 [package]
 name = "study-mcp"
-version = "0.8.1"
+version = "0.9.0"
 description = "MCP server for academic study work by data, any field and any language."
 edition.workspace = true
 license.workspace = true
@@ -19,6 +19,7 @@ pyworker.workspace = true
 rmcp.workspace = true
 ruff_python_ast.workspace = true
 ruff_python_parser.workspace = true
+rustybuzz.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 skrifa.workspace = true

@@ -20,7 +20,7 @@ use crate::assets::{
     MEMORY_PROFILE, PAPER_APA7_TYP, REQUIREMENTS, TOOLS_PATHS, TOOLS_README, VISUAL_GUIDE, WORKS_README,
     WORKSPACE_CLAUDE, WRITING_RULES,
 };
-use crate::cite::{Fields, bib_issues, bib_keys, bibtex_entry, bibtex_key, unique_key};
+use crate::cite::{Fields, bib_issues, bib_keys, bibtex_entry, bibtex_key, check, ignored, unique_key};
 use crate::normalize::{PAGE_BREAK, normalize_extracted};
 use crate::re::{captures, pattern};
 
@@ -222,6 +222,7 @@ pub fn reference_add(path: &str, area: &str, fields: Fields, file: &str) -> Resu
     } else {
         String::new()
     };
+    check(&fields)?;
     let mut data = fields;
     let given = py_strip(&field_text(&data, "key")).to_string();
     let taken: HashSet<String> = bib_keys(&existing).into_iter().collect();
@@ -273,6 +274,7 @@ pub fn reference_add(path: &str, area: &str, fields: Fields, file: &str) -> Resu
         "area": slug,
         "key": key,
         "bibtex": entry,
+        "ignored": ignored(&data),
         "source_copied": source_copied,
         "markdown": markdown,
     }))
@@ -401,15 +403,42 @@ fn works(root: &Path) -> Result<Value, String> {
     } else {
         Vec::new()
     };
+    let allowed = allowed_statuses(&folder.join("README.md"));
     let mut by_status: IndexMap<String, usize> = IndexMap::new();
+    let mut status_issues = Vec::new();
     for file in &files {
         let status = frontmatter(file)?
             .get("status")
             .cloned()
             .unwrap_or_else(|| "unknown".into());
+        if !allowed.is_empty() && !allowed.contains(&status) {
+            status_issues.push(format!(
+                "{}: status '{status}' is not one of {}",
+                compat::file_name(file),
+                allowed.join(", ")
+            ));
+        }
         *by_status.entry(status).or_default() += 1;
     }
-    Ok(json!({"count": files.len(), "by_status": counted(by_status)}))
+    Ok(json!({"count": files.len(), "by_status": counted(by_status), "status_issues": status_issues}))
+}
+
+fn allowed_statuses(readme: &Path) -> Vec<String> {
+    let Ok(text) = compat::read_text(readme) else {
+        return Vec::new();
+    };
+    compat::splitlines(&text)
+        .into_iter()
+        .find_map(|line| py_strip(line).strip_prefix("status:").map(str::to_string))
+        .filter(|values| values.contains('|'))
+        .map(|values| {
+            values
+                .split('|')
+                .map(|value| py_strip(value).to_string())
+                .filter(|value| !value.is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn tools(root: &Path) -> Result<Vec<Value>, String> {

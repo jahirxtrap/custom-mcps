@@ -14,10 +14,12 @@ from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY
 from reportlab.lib.pagesizes import A4, LETTER
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import cm
+from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas as pdfcanvas
 from reportlab.platypus import (
     BaseDocTemplate,
     Frame,
+    Image,
     KeepTogether,
     NextPageTemplate,
     PageBreak,
@@ -30,6 +32,7 @@ from reportlab.platypus import (
 from reportlab.platypus.tableofcontents import TableOfContents
 
 from .deck import render_pptx
+from .tables import cells, unused
 from .word import render_docx
 
 DEFAULT_PALETTE = {
@@ -47,6 +50,27 @@ _FONTS = {
 }
 _PAGES = {"a4": A4, "letter": LETTER}
 _SLIDE = (960, 540)
+_CHART_KEYS = {"kind", "categories", "values", "title", "max", "label_format", "threshold", "threshold_label"}
+_TABLE_KEYS = {"header", "rows", "table", "widths", "highlight"}
+_REPORT_KEYS = {
+    "heading": {"type", "text", "level"},
+    "text": {"type", "text"},
+    "quote": {"type", "text"},
+    "list": {"type", "items"},
+    "table": {"type", "caption", *_TABLE_KEYS},
+    "chart": {"type", "caption", "height", *_CHART_KEYS},
+    "image": {"type", "path", "width_cm", "caption"},
+    "references": {"type", "title", "items"},
+    "columns": {"type", "count"},
+    "pagebreak": {"type"},
+}
+_SLIDE_KEYS = {
+    "cover": {"layout", "title", "subtitle", "lines"},
+    "closing": {"layout", "title", "subtitle", "lines"},
+    "bullets": {"layout", "title", "items", "reveal"},
+    "table": {"layout", "title", "note", *_TABLE_KEYS},
+    "chart": {"layout", *_CHART_KEYS},
+}
 
 
 def _palette(spec: dict[str, Any]) -> dict[str, colors.Color]:
@@ -132,8 +156,7 @@ def _chart(block: dict[str, Any], palette: dict[str, colors.Color], fonts: tuple
 def _table(block: dict[str, Any], palette: dict[str, colors.Color], fonts: tuple[str, str, str],
            total_width: float) -> Table:
     regular, bold, _ = fonts
-    header = [str(cell) for cell in block.get("header", [])]
-    rows = [[str(cell) for cell in row] for row in block.get("rows", [])]
+    header, rows = cells(block)
     data = ([header] if header else []) + rows
     if not data:
         raise ValueError("a table block needs 'header' or 'rows'")
@@ -170,6 +193,21 @@ def _table(block: dict[str, Any], palette: dict[str, colors.Color], fonts: tuple
     table = Table(data, colWidths=[w * scale for w in weights], hAlign="LEFT")
     table.setStyle(TableStyle(commands))
     return table
+
+
+def _picture(block: dict[str, Any], available: float) -> Image:
+    path = str(block["path"])
+    width, height = ImageReader(path).getSize()
+    wanted = min(float(block["width_cm"]) * cm, available) if block.get("width_cm") else available
+    return Image(path, width=wanted, height=wanted * height / width, hAlign="LEFT")
+
+
+def _report_keys(block: dict[str, Any]) -> set[str]:
+    return _REPORT_KEYS.get(str(block.get("type", "text")).lower(), set())
+
+
+def _slide_keys(slide: dict[str, Any]) -> set[str]:
+    return _SLIDE_KEYS.get(str(slide.get("layout", "bullets")).lower(), set())
 
 
 class _Report(BaseDocTemplate):
@@ -376,6 +414,13 @@ def _report(spec: dict[str, Any], out: Path) -> dict[str, Any]:
                 parts.append(Paragraph(str(block["caption"]), styles["caption"]))
             story.append(KeepTogether(parts))
             story.append(Spacer(1, 8))
+        elif kind == "image":
+            width = doc.width_available if columns == "body" else (doc.width_available - 0.8 * cm) / 2
+            parts = [_picture(block, width)]
+            if block.get("caption"):
+                parts.append(Paragraph(str(block["caption"]), styles["caption"]))
+            story.append(KeepTogether(parts))
+            story.append(Spacer(1, 8))
         elif kind == "references":
             story.append(Paragraph(str(block.get("title", "References")), styles["h1"]))
             for item in block.get("items", []):
@@ -391,7 +436,9 @@ def _report(spec: dict[str, Any], out: Path) -> dict[str, Any]:
     numbering = spec.get("page_numbers", True)
     label = str(spec.get("page_label", "{page} / {total}"))
     doc.multiBuild(story, canvasmaker=_numbered_canvas(fonts, bool(numbering), label))
-    return {"path": str(out), "format": "report", "pages": doc.page, "blocks": len(spec.get("blocks", []))}
+    blocks = spec.get("blocks", [])
+    return {"path": str(out), "format": "report", "pages": doc.page, "blocks": len(blocks),
+            "ignored": unused(blocks, "blocks", _report_keys)}
 
 
 class _Deck:
@@ -540,7 +587,9 @@ def _slides(spec: dict[str, Any], out: Path) -> dict[str, Any]:
             raise ValueError(f"unknown slide layout '{layout}'")
         layouts[layout](slide)
     deck.save()
-    return {"path": str(out), "format": "slides", "pages": deck.pages, "slides": len(spec.get("slides", []))}
+    slides = spec.get("slides", [])
+    return {"path": str(out), "format": "slides", "pages": deck.pages, "slides": len(slides),
+            "ignored": unused(slides, "slides", _slide_keys)}
 
 
 def render_document(spec: dict[str, Any], out: str | Path) -> dict[str, Any]:

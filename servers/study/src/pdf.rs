@@ -15,6 +15,7 @@ const URL_VAR: &str = "GOTENBERG_URL";
 const ROUTE: &str = "/forms/libreoffice/convert";
 const SOFFICE: &[&str] = &["soffice", "libreoffice"];
 const TIMEOUT: Duration = Duration::from_secs(300);
+const PDF_SUFFIX: &str = ".pdf";
 
 enum Converter {
     Gotenberg(String),
@@ -101,7 +102,7 @@ fn convert_in(folder: &Path, binary: &Path, source: &Path, target: &Path, skip_e
         .arg(folder)
         .arg(path_text(source));
     let done = run_with_timeout(command, TIMEOUT)?;
-    let produced = folder.join(format!("{}.pdf", compat::stem(&compat::file_name(source))));
+    let produced = folder.join(format!("{}{PDF_SUFFIX}", compat::stem(&compat::file_name(source))));
     if !done.status.success() || !produced.is_file() {
         let stderr = String::from_utf8_lossy(&done.stderr);
         let stdout = String::from_utf8_lossy(&done.stdout);
@@ -131,6 +132,9 @@ pub fn to_pdf(path: &str, out_dir: &str, skip_empty_pages: bool) -> Result<Value
     if !source.is_file() {
         return Ok(json!({"error": format!("{} is not a file", compat::py_path(path))}));
     }
+    if compat::suffix(&compat::file_name(&source)).eq_ignore_ascii_case(PDF_SUFFIX) {
+        return Ok(json!({"error": format!("{} is already a PDF", path_text(&source))}));
+    }
     let Some(found) = converter() else {
         return Ok(json!({
             "available": false,
@@ -145,7 +149,7 @@ pub fn to_pdf(path: &str, out_dir: &str, skip_empty_pages: bool) -> Result<Value
     } else {
         PathBuf::from(out_dir)
     };
-    let target = folder.join(format!("{}.pdf", compat::stem(&compat::file_name(&source))));
+    let target = folder.join(format!("{}{PDF_SUFFIX}", compat::stem(&compat::file_name(&source))));
     fs::create_dir_all(&folder).map_err(|error| io_error(&folder, error))?;
     let converted = match &found {
         Converter::Gotenberg(url) => via_gotenberg(url, &source, &target, skip_empty_pages),

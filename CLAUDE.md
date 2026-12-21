@@ -52,8 +52,11 @@ custom-mcps/
   `Swatinem/rust-cache` cache saved only on master, which tags read) and, on a tag
   `<name>-<version>` that matches `plugin.json`, publishes the release with the binaries and
   `SHA256SUMS` through `gh release create`. Third-party actions are pinned to a commit SHA (the
-  binaries come out of those jobs); only GitHub's own `actions/*` go by tag. **Push the version commit, then the tag, and let the release finish before
-  `claude plugin update`**: until it exists the launcher cannot fetch the binary. The SDK is
+  binaries come out of those jobs); only GitHub's own `actions/*` go by tag. **Push the tag first
+  (`git push origin <name>-<version>` carries its commit), let the release finish, and only then push
+  master**: master announces the version to every installed plugin, and until the release exists the
+  launcher cannot fetch the binary. More than three tags in one push start no workflow, so push them
+  one at a time. The SDK is
   [`rmcp`](https://docs.rs/rmcp) (`#[tool_router]`, `#[tool_handler(name, instructions)]`); tool
   results are text, errors are `CallToolResult::error`. A port must answer what the Python server
   answered: i18n was checked call by call over MCP against the Python version (833 calls, synthetic
@@ -81,7 +84,7 @@ custom-mcps/
 | server (Rust) | `modkit` | Domain-specific (multiloader mod dev); read-only. Scans mods and versions, parses gradle.properties, compares loaders, checks structure, JSON bytes and access files. Tools: `list_mods`, `mod_info`, `loader_sync`, `check_structure`, `check_json`, `check_access`, `find_symbol`, `decompile_guide`. |
 | server (Rust) | `i18n` | Keep translation locales in sync (agnostic); read-only. Flat and namespaced layouts, plural-aware diff, completeness, placeholders, unused keys; reads files the way the Python version did on each system (Windows matches `*.json` without case). Tools: `locale_diff`, `completeness`, `check_format`, `find_unused`, `i18n_guide`. |
 | server (Rust) | `devkit` | Development conventions + the checks that verify them; read-only. Convention guides (topic, index, core digest), git/static checks (multi-stack), a comment/docstring detector (Python by a port of the 3.11 tokenizer and ruff's parser, the rest by comment family) and a hard-capacity detector (fixed-width pads, two-digit years, short caps, 16-bit counters, unpaged job LIMITs, COUNT+1; migrations read as a history; its length floors are the ones the `limits` guide states). Tools: `conventions`, `commit_style`, `find_hardcoded`, `find_inconsistent`, `find_format`, `find_duplication`, `find_comments`, `find_limits`. Its `hooks/hooks.json` prints the core digest at `SessionStart` and warns from `PostToolUse` when an edit adds comments, both through the same binary. |
-| server (Rust + Python) | `study` | Academic study work by data (agnostic). In Rust: AI-tell + burstiness checks, LanguageTool grammar check (optional, by URL or jar, Markdown stripped first), APA citations, concept maps (text measured with the font's TrueType hinting, as FreeType does for Pillow), reference links opened live with an Internet Archive fallback, PDF through Gotenberg or LibreOffice, multi-area workspace with a derived inventory and the `.bib` entries a strict BibLaTeX reader refuses. In its Python part (`worker/studyworker`): ReportLab report/deck typesetting, Word and PowerPoint on a template (python-docx, python-pptx), template inspection and PDF text (pdfium). Tools: `writing_check`, `burstiness`, `grammar_check`, `final_check`, `study_guide`, `concept_map`, `render_document`, `template_inspect`, `to_pdf`, `cite`, `check_links`, `image_search`, `toolkit`, `workspace_init`, `area_add`, `reference_add`, `workspace_status`. |
+| server (Rust + Python) | `study` | Academic study work by data (agnostic). In Rust: AI-tell + burstiness checks, LanguageTool grammar check (optional, by URL or jar, Markdown stripped first), APA citations (institutions, editors, theses and reports, `ignored` fields, escaped `.bib`), concept maps (text shaped by rustybuzz as Pillow with libraqm does), reference links opened live with an Internet Archive fallback, PDF through Gotenberg or LibreOffice, multi-area workspace with a derived inventory and the `.bib` entries a strict BibLaTeX reader refuses. In its Python part (`worker/studyworker`): ReportLab report/deck typesetting, Word and PowerPoint on a template (python-docx, python-pptx), template inspection and PDF text (pdfium). Tools: `writing_check`, `burstiness`, `grammar_check`, `final_check`, `study_guide`, `concept_map`, `render_document`, `template_inspect`, `to_pdf`, `cite`, `check_links`, `image_search`, `toolkit`, `workspace_init`, `area_add`, `reference_add`, `workspace_status`. |
 | server (Rust) | `buildkit` | Design low-poly 3D structures by data (agnostic): spec->boxes and triangles, a software iso/silhouette renderer (z-buffer, flat shading, dot products fused as numpy's OpenBLAS does), design principles, Godot def. Tools: `design_guide`, `search_reference`, `render_preview`, `check`, `godot_def`. |
 | server (Rust) | `uikit` | Interface design measured against WCAG (agnostic); read-only except `bundle_mockup`, which writes only the bundled copy. Design tokens read from any theme shape, paired from real code (naming, variant maps, classes used together); a mockup's design values measured against what the app's code uses (CSS, Tailwind, Compose); a mockup packed into one self-contained HTML file over a port of Python's `html.parser` and `urllib`, downloading through a resolver that refuses non-public addresses (`ureq`, rustls). Tools: `design_guide`, `read_tokens`, `find_pairs`, `check_contrast`, `review_context`, `contrast`, `check_mockup`, `bundle_mockup`. Its instructions carry the mockup rule: ask the user first, discover the app's design, build with it, measure, deliver one file. |
 
@@ -123,8 +126,8 @@ adding `-e PLUGIN_ROOT=<abs-repo-path>/servers/<name>` before `--` when it has a
    READMEs and the table above, run `claude plugin validate .`, then register it. Every change to a
    server bumps its version (`Cargo.toml`, `pyproject.toml` if any, `plugin.json`, marketplace entry):
    that is what an installed plugin updates to. `tests/test_marketplace.py` and
-   `tests/test_launchers.py` check all of it; a release is the version commit plus the tag
-   `<name>-<version>`.
+   `tests/test_launchers.py` check all of it; a release is the tag `<name>-<version>` first and master
+   after it (see Rust servers above).
 
 ## The pixelart model (reference for new graphics servers)
 

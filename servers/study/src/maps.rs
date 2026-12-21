@@ -6,12 +6,12 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use compat::{py_str, py_strip, truthy};
+use rustybuzz::{Face, UnicodeBuffer, shape};
 use serde_json::{Map, Value};
 use skrifa::charmap::Charmap;
 use skrifa::instance::{LocationRef, Size};
 use skrifa::outline::{DrawSettings, HintingInstance, HintingOptions, OutlineGlyphCollection, OutlinePen};
 use skrifa::raw::TableProvider;
-use skrifa::raw::tables::kern::{Subtable, SubtableKind};
 use skrifa::{FontRef, GlyphId, MetadataProvider};
 use tiny_skia::{Color, FillRule, LineCap, Paint, PathBuilder, Pixmap, Stroke, Transform};
 
@@ -45,7 +45,6 @@ const RADIUS: f32 = 10.0;
 const BORDER: f32 = 2.0;
 const TRUNK: f32 = 3.0;
 const TWIG: f32 = 2.0;
-const KERN_FULL_PPEM: i64 = 25;
 const ARC: f32 = 0.552_284_8;
 const ONE: i64 = 64;
 
@@ -65,15 +64,6 @@ fn mul_fix(a: i64, b: i64) -> i64 {
 
 fn div_fix(a: i64, b: i64) -> i64 {
     ((a << 16) + b / 2) / b
-}
-
-fn mul_div(a: i64, b: i64, c: i64) -> i64 {
-    let value = (a.abs() * b + c / 2) / c;
-    if a < 0 { -value } else { value }
-}
-
-fn pix_round(value: i64) -> i64 {
-    (value + 32) & -ONE
 }
 
 fn pix_ceil(value: i64) -> i64 {
@@ -205,10 +195,11 @@ struct Glyph {
 struct Font<'a> {
     font: FontRef<'a>,
     charmap: Charmap<'a>,
+    shaper: Face<'a>,
     outlines: OutlineGlyphCollection<'a>,
     hinting: Option<HintingInstance>,
     size: i64,
-    x_scale: i64,
+    em_mult: i64,
     ascender: i64,
     glyphs: RefCell<HashMap<GlyphId, (i64, i64, i64)>>,
 }
@@ -216,23 +207,30 @@ struct Font<'a> {
 impl<'a> Font<'a> {
     fn new(data: &'a [u8], size: i64) -> Result<Self, String> {
         let font = FontRef::from_index(data, 0).map_err(|error| error.to_string())?;
+        let shaper = Face::from_slice(data, 0).ok_or("the font cannot be shaped")?;
         let outlines = font.outline_glyphs();
         let pixels = Size::new(size as f32);
         let hinting = HintingInstance::new(&outlines, pixels, LocationRef::default(), HintingOptions::default()).ok();
         let units = i64::from(font.head().map_err(|error| error.to_string())?.units_per_em());
         let x_scale = div_fix(size * ONE, units);
+        let em_scale = (x_scale * units + 0x8000) >> 16;
         let ascender = font.hhea().map_or(0, |hhea| i64::from(hhea.ascender().to_i16()));
         let ascender = pix_ceil(mul_fix(ascender, x_scale)) / ONE;
         Ok(Self {
             charmap: font.charmap(),
             font,
+            shaper,
             outlines,
             hinting,
             size,
-            x_scale,
+            em_mult: (em_scale << 16) / units,
             ascender,
             glyphs: RefCell::default(),
         })
+    }
+
+    fn em_scaled(&self, units: i32) -> i64 {
+        (i64::from(units) * self.em_mult + 0x8000) >> 16
     }
 
     fn glyph_id(&self, ch: char) -> GlyphId {
@@ -280,42 +278,16 @@ impl<'a> Font<'a> {
         found
     }
 
-    fn kerning(&self, left: GlyphId, right: GlyphId) -> i64 {
-        let Ok(kern) = self.font.kern() else { return 0 };
-        let mut total = 0i64;
-        for subtable in kern.subtables().filter_map(Result::ok) {
-            let Subtable::Ot(table) = &subtable else { continue };
-            let coverage = table.coverage();
-            if coverage >> 8 != 0 || coverage & 3 != 1 {
-                continue;
-            }
-            let Ok(SubtableKind::Format0(pairs)) = subtable.kind() else {
-                continue;
-            };
-            if let Some(value) = pairs.kerning(left, right) {
-                total = if coverage & 8 != 0 {
-                    i64::from(value)
-                } else {
-                    total + i64::from(value)
-                };
-            }
-        }
-        let mut scaled = mul_fix(total, self.x_scale);
-        if self.size < KERN_FULL_PPEM {
-            scaled = mul_div(scaled, self.size, KERN_FULL_PPEM);
-        }
-        pix_round(scaled) / ONE
-    }
-
     fn advances(&self, text: &str) -> Vec<(GlyphId, i64)> {
-        let ids: Vec<GlyphId> = text.chars().map(|ch| self.glyph_id(ch)).collect();
-        let mut advances: Vec<(GlyphId, i64)> = ids.iter().map(|id| (*id, self.metrics(*id).0)).collect();
-        for index in 1..ids.len() {
-            if ids[index - 1] != GlyphId::NOTDEF && ids[index] != GlyphId::NOTDEF {
-                advances[index - 1].1 += self.kerning(ids[index - 1], ids[index]);
-            }
-        }
-        advances
+        let mut buffer = UnicodeBuffer::new();
+        buffer.push_str(text);
+        let shaped = shape(&self.shaper, &[], buffer);
+        shaped
+            .glyph_infos()
+            .iter()
+            .zip(shaped.glyph_positions())
+            .map(|(info, position)| (GlyphId::new(info.glyph_id), self.em_scaled(position.x_advance)))
+            .collect()
     }
 
     fn length(&self, text: &str) -> f64 {

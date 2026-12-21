@@ -1,7 +1,7 @@
 use std::env;
 use std::fs;
 use std::hash::{BuildHasher, RandomState};
-use std::path::{Path, PathBuf};
+use std::path::{self, Path, PathBuf};
 
 use rmcp::model::{CallToolResult, ContentBlock};
 use serde_json::{Map, Value};
@@ -399,25 +399,45 @@ pub fn py_items(value: &Value) -> Result<Vec<Value>, String> {
     }
 }
 
+fn absolute(target: &Path) -> Result<PathBuf, String> {
+    path::absolute(target).map_err(|error| format!("{}: {error}", path_text(target)))
+}
+
+fn created(folder: &Path) -> Result<(), String> {
+    fs::create_dir_all(folder).map_err(|error| format!("{}: {error}", path_text(folder)))
+}
+
 pub fn scratch(prefix: &str, suffix: &str, out_dir: &str) -> Result<PathBuf, String> {
     let base = if out_dir.is_empty() {
         env::temp_dir()
     } else {
         PathBuf::from(out_dir)
     };
-    fs::create_dir_all(&base).map_err(|error| format!("{}: {error}", path_text(&base)))?;
-    Ok(base.join(format!("{prefix}_{}.{suffix}", &uuid_hex()[..8])))
+    created(&base)?;
+    absolute(&base.join(format!("{prefix}_{}.{suffix}", &uuid_hex()[..8])))
 }
 
 pub fn out_or_scratch(data: &Map<String, Value>, prefix: &str, suffix: &str, out_dir: &str) -> Result<PathBuf, String> {
-    match data.get("out").filter(|out| truthy(out)) {
-        Some(Value::String(out)) => Ok(PathBuf::from(out)),
-        Some(other) => Err(format!(
-            "expected str, bytes or os.PathLike object, not {}",
-            type_name(other)
-        )),
-        None => scratch(prefix, suffix, out_dir),
+    let out = match data.get("out").filter(|out| truthy(out)) {
+        Some(Value::String(out)) => PathBuf::from(out),
+        Some(other) => {
+            return Err(format!(
+                "expected str, bytes or os.PathLike object, not {}",
+                type_name(other)
+            ));
+        }
+        None => return scratch(prefix, suffix, out_dir),
+    };
+    let placed = if out.is_relative() && !out_dir.is_empty() {
+        Path::new(out_dir).join(out)
+    } else {
+        out
+    };
+    let placed = absolute(&placed)?;
+    if let Some(parent) = placed.parent() {
+        created(parent)?;
     }
+    Ok(placed)
 }
 
 pub fn py_int(value: &Value) -> Result<i64, String> {

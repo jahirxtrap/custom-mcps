@@ -1,6 +1,6 @@
 [package]
 name = "sfx-mcp"
-version = "0.3.0"
+version = "0.3.1"
 description = "MCP server to synthesize sound effects by data, engine-agnostic."
 edition.workspace = true
 license.workspace = true

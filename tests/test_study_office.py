@@ -187,6 +187,34 @@ def test_pptx_names_the_available_layouts_on_a_miss(tmp_path):
         render_document({"format": "pptx", "slides": [{"layout": "nonexistent", "title": "x"}]}, tmp_path / "bad.pptx")
 
 
+def test_pptx_aliases_follow_the_layout_type_in_any_language(tmp_path):
+    template = tmp_path / "renamed.pptx"
+    deck = Presentation()
+    for index, layout in enumerate(deck.slide_layouts):
+        layout.name = f"Disposition {index}"
+    deck.save(str(template))
+    slides = [{"layout": alias, "title": alias} for alias in ("cover", "bullets", "section", "two", "blank")]
+    result = render_document({"format": "pptx", "template": str(template), "slides": slides}, tmp_path / "d.pptx")
+    assert result["layouts_used"] == ["Disposition 0", "Disposition 1", "Disposition 2", "Disposition 3",
+                                      "Disposition 6"]
+
+
+def test_tables_take_either_form_and_unused_keys_are_named(tmp_path, picture):
+    table = {"type": "table", "table": {"header": ["a", "b"], "rows": [["1", "2"]], "headers": ["x"]}}
+    loose = {"type": "table", "header": ["a"], "rows": [["1"]], "colour": "red"}
+    image = {"type": "image", "path": str(picture), "width_cm": 6, "caption": "Figure"}
+    report = render_document({"format": "report", "toc": False, "blocks": [table, loose, image]}, tmp_path / "r.pdf")
+    assert report["ignored"] == ["blocks[0].table.headers", "blocks[1].colour"]
+    word = render_document({"format": "docx", "blocks": [table, loose]}, tmp_path / "w.docx")
+    assert word["ignored"] == ["blocks[0].table.headers", "blocks[1].colour"]
+    assert [len(table.rows) for table in Document(str(tmp_path / "w.docx")).tables] == [2, 2]
+    deck = render_document({"format": "pptx", "slides": [{"layout": "table", "title": "T", "header": ["a"],
+                                                          "rows": [["1"]], "speed": 2}]}, tmp_path / "p.pptx")
+    assert deck["ignored"] == ["slides[0].speed"]
+    shapes = Presentation(str(tmp_path / "p.pptx")).slides[0].shapes
+    assert any(shape.has_table for shape in shapes)
+
+
 def test_template_inspect_rejects_other_files(tmp_path):
     other = tmp_path / "notes.txt"
     other.write_text("x", encoding="utf-8")

@@ -301,6 +301,11 @@ Reference list (hanging indent, alphabetical by surname). Italics are marked wit
 - Chapter: Author, A. A. (Year). Title of the chapter. In E. Editor (Ed.), *Book title*
   (pp. xx-xx). Publisher.
 - Web page: Author, A. A. (Year, Month Day). *Title of the page*. Site Name. URL
+- Thesis: Author, A. A. (Year). *Title* [Doctoral dissertation, Institution]. URL
+- Report: Author, A. A. (Year). *Title* (Report No. 123). Publisher. URL
+- An institution as author is written whole, never inverted: Ministry of Health. (2020). In `cite`
+  and `reference_add` give it in braces ("{Ministry of Health}") or as {"name": ..., "group": true};
+  the .bib then holds it in double braces so no reader splits it into a first and a last name.
 
 Rules: citation keys without spaces (surname2020). Don't cite what you can't verify. For automatic
 formatting use a reference manager, a .bib plus apa.csl with pandoc, or Typst, which reads the .bib
@@ -541,7 +546,6 @@ pub const CONCEPT_MAP_EXAMPLE: &str = r##"{
   "branches": [
     {"label": "First branch", "items": ["Idea", "Idea", {"label": "Detail", "text": "short explanation"}]},
     {"label": "Second branch", "items": ["Idea", "Idea"]}
-  ],
-  "out": "concept-map.png"
+  ]
 }
 "##;
