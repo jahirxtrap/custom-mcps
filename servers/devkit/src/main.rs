@@ -90,12 +90,8 @@ struct ReviewArgs {
     base: String,
     #[serde(default)]
     exclude: String,
-    #[serde(default = "enabled")]
+    #[serde(default)]
     linters: bool,
-}
-
-fn enabled() -> bool {
-    true
 }
 
 fn two() -> i64 {
@@ -144,13 +140,14 @@ impl Devkit {
         description = "Review the change in a git repo in one call: every check (comments, hardcoded, format, limits, \
         duplication) over the files git sees changed against `base` (default HEAD: the working tree with staged and \
         untracked files; a branch or commit reviews everything since it). Findings on the lines the change touched come \
-        back under introduced, those already in the same files are only counted. With `linters` (default true) it also \
-        runs the linters the project itself configures, in parallel and where each configuration lives: ruff (and ruff \
-        format when the project formats with it) and mypy from the project's virtual environment, eslint, tsc and \
-        svelte-check from its node_modules; nothing is fixed or rewritten, and builds (cargo, gradle) are left out. \
-        Those linters load the project's own configuration and plugins, so they run only from an environment installed \
-        on this machine, never from one committed to the repo; pass false for a repo you do not trust. Their findings are split the same way, plus elsewhere: files the change did not touch. `path` is the repo or \
-        any folder in it; `exclude` adds path fragments to skip."
+        back under introduced, those already in the same files are only counted. With linters=true it also runs the \
+        linters the project itself configures, in parallel and where each configuration lives: ruff (and ruff format \
+        when the project formats with it) and mypy from the project's virtual environment, eslint, tsc and svelte-check \
+        from its node_modules; nothing is fixed, and builds (cargo, gradle) are left out. Their findings are split the \
+        same way, plus elsewhere: files the change did not touch. Those linters load the project's configuration and \
+        plugins, which run code: pass linters=true for work done in this session, never for code someone else wrote (a \
+        pull request, a cloned repo), and they only ever run from an environment installed on this machine, never from \
+        one committed to the repo. `path` is the repo or any folder in it; `exclude` adds path fragments to skip."
     )]
     fn review(&self, Parameters(args): Parameters<ReviewArgs>) -> CallToolResult {
         reply(review::review(&args.path, &args.base, &args.exclude, args.linters))
@@ -251,8 +248,9 @@ impl Devkit {
     find_hardcoded, find_inconsistent, find_format, find_duplication, find_comments, find_limits.\nThe conventions are \
     these, never what the code you see happens to do: do not infer them from the code. The core ones (code, commit, \
     ssot, dry) arrive in your context when the session starts and after every compaction, so call conventions(topic) \
-    only for the other topics. When a task is done, call review once on the repo: it runs every check over what git \
-    sees changed and separates what the change introduced (yours to fix) from what was already there; the find_* tools \
+    only for the other topics. When a task is done, call review once on the repo with linters=true: it runs every \
+    check and the project's own linters over what git sees changed and separates what the change introduced (yours to \
+    fix) from what was already there; leave linters off when reviewing code someone else wrote. The find_* tools \
     are for auditing a whole tree. Run commit_style on the repo before committing. An edit that adds a comment, or a \
     docstring over one line, repeating its name or explaining why, gets a notice from the plugin's PostToolUse hook: \
     remove what it names."

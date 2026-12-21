@@ -109,11 +109,11 @@ def test_review_runs_the_linters_the_project_configures(devkit, tmp_path):
     git("add", ".")
     git("commit", "-q", "-m", "init")
     (tmp_path / "app.py").write_text("import os\nimport sys\n\nvalue = 1\n", encoding="utf-8")
-    [ruff] = devkit.call("review", path=str(tmp_path))["linters"]
+    [ruff] = devkit.call("review", path=str(tmp_path), linters=True)["linters"]
     assert (ruff["linter"], ruff["folder"], ruff["files"]) == ("ruff", ".", 1)
     assert [(hit["file"], hit["line"], hit["code"]) for hit in ruff["introduced"]] == [("app.py", 2, "F401")]
     assert (ruff["introduced_count"], ruff["already_there"], ruff["elsewhere"]) == (1, 1, 0)
-    assert devkit.call("review", path=str(tmp_path), linters=False)["linters"] == []
+    assert devkit.call("review", path=str(tmp_path))["linters"] == []
 
 
 def test_review_never_runs_an_environment_committed_to_the_repo(devkit, tmp_path):
@@ -131,7 +131,7 @@ def test_review_never_runs_an_environment_committed_to_the_repo(devkit, tmp_path
     (tmp_path / "app.js").write_text("var value = 1;\n", encoding="utf-8")
     git("add", "-f", ".venv", "node_modules")
     git("commit", "-q", "-m", "init")
-    runs = {run["linter"]: run for run in devkit.call("review", path=str(tmp_path))["linters"]}
+    runs = {run["linter"]: run for run in devkit.call("review", path=str(tmp_path), linters=True)["linters"]}
     assert "not installed" in runs["mypy"]["error"]
     assert "error" in runs["eslint"] and not marker.exists()
 

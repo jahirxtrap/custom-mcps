@@ -1,6 +1,6 @@
 [package]
 name = "devkit-mcp"
-version = "0.8.0"
+version = "0.8.1"
 description = "MCP server for development conventions and the checks that verify them."
 edition.workspace = true
 license.workspace = true

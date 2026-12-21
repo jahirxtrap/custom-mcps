@@ -233,11 +233,20 @@ fn installed(root: &Path, environment: &Path) -> bool {
         .is_ok_and(|inner| !git::tracked(&posix(root), &posix(inner)))
 }
 
+fn committed_target(root: &Path, path: &Path) -> bool {
+    let (Ok(real), Ok(base)) = (fs::canonicalize(path), fs::canonicalize(root)) else {
+        return true;
+    };
+    real.strip_prefix(&base)
+        .is_ok_and(|inner| git::tracked(&posix(root), &posix(inner)))
+}
+
 fn installed_tool(folder: &Path, root: &Path, environments: &[&str], tool: &Path) -> Option<PathBuf> {
     inside(folder, root)
         .flat_map(|dir| environments.iter().map(|name| dir.join(name)))
-        .find(|environment| environment.join(tool).is_file() && installed(root, environment))
-        .map(|environment| environment.join(tool))
+        .map(|environment| (environment.join(tool), environment))
+        .find(|(path, environment)| path.is_file() && installed(root, environment) && !committed_target(root, path))
+        .map(|(path, _)| path)
 }
 
 fn python_tool(folder: &Path, root: &Path, name: &str) -> Option<PathBuf> {

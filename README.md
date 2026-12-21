@@ -160,9 +160,10 @@ tools look at the real code and history. Read-only.
   without being asked for again.
 - **review** is the one call to make when a task is done: every check below over the files git sees
   changed (against HEAD or a branch), split into what the change introduced and what was already
-  there, so the answer is the work's own findings instead of the whole tree's history. The linters the
-  project itself configures (ruff, mypy, eslint, tsc, svelte-check) run in the same call, in parallel,
-  and are split the same way.
+  there, so the answer is the work's own findings instead of the whole tree's history. With
+  `linters=true`, for the work of the session itself, the linters the project configures (ruff, mypy,
+  eslint, tsc, svelte-check) run in the same call, in parallel, and are split the same way; they load
+  the project's configuration and plugins, so they stay off for code someone else wrote.
 - **commit_style** reads the repo's git log so a new commit message matches the existing style —
   no Co-Authored-By.
 - **find_hardcoded** flags colors (`#hex`, `Color(0xFF…)`, any stack, Svelte/Vue/CSS styles included),
