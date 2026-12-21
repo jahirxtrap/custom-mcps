@@ -6,7 +6,7 @@ import sys
 from typing import Any
 
 from .office import inspect_template
-from .pdf import pdf_pages
+from .pdf import pdf_inspect, pdf_pages
 from .render import render_document
 
 
@@ -17,6 +17,8 @@ def run(task: str, args: dict[str, Any]) -> Any:
         return inspect_template(args["path"])
     if task == "pdf_pages":
         return pdf_pages(args["path"])
+    if task == "pdf_inspect":
+        return pdf_inspect(args["path"], args["pages"], args["text"], args["target"])
     raise ValueError(f"unknown task '{task}'")
 
 

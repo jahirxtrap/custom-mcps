@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use compat::{read_text, splitlines, suffix};
+use compat::{read_text, round_to, splitlines, suffix};
 use indexmap::IndexMap;
 use serde_json::{Map, Value, json};
 
@@ -8,6 +8,7 @@ use crate::analyze::{self, DETAIL_LIMIT};
 use crate::comments::{families, review_text};
 use crate::git::{self, Changes};
 use crate::limits;
+use crate::linters::{self, Run};
 
 const WINDOW: i64 = 6;
 const SHOWN_OCCURRENCES: usize = 5;
@@ -172,7 +173,44 @@ fn review_duplication(report: &mut Report, root: &str, fragments: &[String], cha
     Ok(())
 }
 
-pub fn review(path: &str, base: &str, exclude: &str) -> Result<Value, String> {
+fn linter_report(run: Run, changes: &Changes) -> (Value, usize) {
+    let mut row = json!({
+        "linter": run.linter,
+        "folder": run.folder,
+        "files": run.files,
+        "seconds": round_to(run.seconds, 1),
+    });
+    let found = match run.outcome {
+        Ok(found) => found,
+        Err(error) => {
+            row["error"] = json!(error);
+            return (row, 0);
+        }
+    };
+    let mut introduced = Vec::new();
+    let (mut existing, mut elsewhere) = (0, 0);
+    for finding in found {
+        match changes.get(&finding.file) {
+            Some(ranges) if touched(ranges, finding.line, finding.span) => introduced.push(json!({
+                "file": finding.file,
+                "line": finding.line,
+                "code": finding.code,
+                "message": finding.message,
+            })),
+            Some(_) => existing += 1,
+            None => elsewhere += 1,
+        }
+    }
+    let count = introduced.len();
+    introduced.truncate(DETAIL_LIMIT);
+    row["introduced_count"] = json!(count);
+    row["introduced"] = json!(introduced);
+    row["already_there"] = json!(existing);
+    row["elsewhere"] = json!(elsewhere);
+    (row, count)
+}
+
+pub fn review(path: &str, base: &str, exclude: &str, with_linters: bool) -> Result<Value, String> {
     let root = git::toplevel(path)?;
     let (against, changes) = git::changes(&root, base)?;
     let mut scope = Scope {
@@ -209,6 +247,17 @@ pub fn review(path: &str, base: &str, exclude: &str) -> Result<Value, String> {
         introduced.insert(check.into(), json!(shown));
         existing.insert(check.into(), json!(report.existing.get(check).copied().unwrap_or(0)));
     }
+    let runs = if with_linters {
+        linters::run(&root, changes.keys())
+    } else {
+        Vec::new()
+    };
+    let mut ran = Vec::new();
+    for run in runs {
+        let (row, count) = linter_report(run, &changes);
+        total += count;
+        ran.push(row);
+    }
     Ok(json!({
         "root": root,
         "against": against,
@@ -217,11 +266,15 @@ pub fn review(path: &str, base: &str, exclude: &str) -> Result<Value, String> {
         "introduced_count": total,
         "introduced": introduced,
         "already_there": existing,
+        "linters": ran,
         "note": "Every devkit check over the files git sees changed against `against` (the working tree, staged and \
         untracked files included). introduced = findings on lines the change touched, which are the change's to fix; \
         already_there = findings in the same files on lines it did not touch, counted only. comments, hardcoded and \
         format are what find_comments, find_hardcoded and find_format report; limits is find_limits; duplication lists \
-        repeated six-line blocks that a changed line belongs to, with where else they appear. Lists are cut at 100; the \
+        repeated six-line blocks that a changed line belongs to, with where else they appear. linters are the \
+        project's own linters, each run where its configuration lives (ruff, ruff format when the project formats \
+        with it, mypy, eslint, tsc, svelte-check), split the same way; their elsewhere counts findings in files the \
+        change did not touch, which were there before or sit in a caller the change broke. Lists are cut at 100; the \
         counts are complete.",
     }))
 }

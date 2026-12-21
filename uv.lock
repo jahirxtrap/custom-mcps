@@ -1957,9 +1957,10 @@ wheels = [
 
 [[package]]
 name = "study-worker"
-version = "0.10.1"
+version = "0.11.0"
 source = { editable = "servers/study" }
 dependencies = [
+    { name = "pillow" },
     { name = "pypdfium2" },
     { name = "python-docx" },
     { name = "python-pptx" },
@@ -1968,6 +1969,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "pillow", specifier = ">=13.0" },
     { name = "pypdfium2", specifier = ">=5.15" },
     { name = "python-docx", specifier = ">=1.2" },
     { name = "python-pptx", specifier = ">=1.0" },

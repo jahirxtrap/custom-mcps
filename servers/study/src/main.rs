@@ -8,7 +8,6 @@ mod maps;
 mod markdown;
 mod normalize;
 mod pdf;
-mod process;
 mod re;
 mod review;
 mod text;
@@ -65,6 +64,20 @@ struct ToPdfArgs {
     out_dir: String,
     #[serde(default = "enabled")]
     skip_empty_pages: bool,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+struct InspectArgs {
+    path: String,
+    #[serde(default)]
+    pages: String,
+    #[serde(default)]
+    text: bool,
+    #[serde(default = "enabled")]
+    render: bool,
+    #[serde(default)]
+    out_dir: String,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -153,6 +166,17 @@ fn concept_map(spec: &str, out_dir: &str) -> Result<CallToolResult, String> {
         ContentBlock::image(STANDARD.encode(&image.png), "image/png"),
         ContentBlock::text(line),
     ]))
+}
+
+fn pdf_inspect(args: &InspectArgs) -> Result<CallToolResult, String> {
+    let inspected = pdf::pdf_inspect(&args.path, &args.pages, args.text, args.render, &args.out_dir)?;
+    let mut content = Vec::new();
+    if let Some((png, line)) = inspected.sheet {
+        content.push(ContentBlock::image(STANDARD.encode(png), "image/png"));
+        content.push(ContentBlock::text(line));
+    }
+    content.push(ContentBlock::text(inspected.report.to_string()));
+    Ok(CallToolResult::success(content))
 }
 
 fn document_suffix(format: &str) -> &'static str {
@@ -292,6 +316,19 @@ impl Study {
         reply(pdf::to_pdf(&args.path, &args.out_dir, args.skip_empty_pages))
     }
 
+    #[tool(
+        description = "Check a finished PDF before delivering it, in one call instead of pdfinfo, pdffonts, pdftotext\n\
+        and pdftoppm: page count, page sizes in mm with the paper they match (A4, Letter...) and orientation,\n\
+        blank pages, metadata (title, author, producer), every font with whether it is embedded, and with\n\
+        render (default true) one sheet image of the pages laid out in a grid with their numbers, up to 12\n\
+        per call, written to out_dir or the temp folder. 'pages' picks them ('1-3,7'; all by default): one\n\
+        page renders large enough to read, many render as thumbnails to check layout. text=true adds each\n\
+        chosen page's text, read by pdfium."
+    )]
+    fn pdf_inspect(&self, Parameters(args): Parameters<InspectArgs>) -> CallToolResult {
+        pdf_inspect(&args).unwrap_or_else(compat::failed)
+    }
+
     #[tool(description = toolkit_description())]
     fn toolkit(&self, Parameters(args): Parameters<TopicArgs>) -> CallToolResult {
         text_result(guide::toolkit(&args.topic))
@@ -421,12 +458,13 @@ impl Study {
     name = "study",
     instructions = "Academic and study work by data, for any field and any language. It carries no subject \
     knowledge.\nTools: writing_check, burstiness, grammar_check, final_check, study_guide, concept_map, \
-    render_document, template_inspect, to_pdf, cite, check_links, image_search, toolkit, workspace_init, \
-    area_add, reference_add, workspace_status.\nWork inside a workspace: workspace_init scaffolds one (conventions, \
-    styles, templates, tools, memory and per-area knowledge and bibliography) and writes its own CLAUDE.md; \
-    area_add adds a subject to it. render_document builds PDFs (report, slides) and editable Word and PowerPoint \
-    (docx, pptx) on the institution's own template, which template_inspect describes first; to_pdf turns a Word or \
-    PowerPoint deliverable into its PDF. The external dependencies live outside this server -- toolkit is the \
+    render_document, template_inspect, to_pdf, pdf_inspect, cite, check_links, image_search, toolkit, \
+    workspace_init, area_add, reference_add, workspace_status.\nWork inside a workspace: workspace_init scaffolds \
+    one (conventions, styles, templates, tools, memory and per-area knowledge and bibliography) and writes its own \
+    CLAUDE.md; area_add adds a subject to it. render_document builds PDFs (report, slides) and editable Word and \
+    PowerPoint (docx, pptx) on the institution's own template, which template_inspect describes first; to_pdf turns \
+    a Word or PowerPoint deliverable into its PDF, and pdf_inspect checks any PDF (pages, sizes, fonts, blank \
+    pages, a sheet of how the pages look) before it is delivered. The external dependencies live outside this server -- toolkit is the \
     catalog of what to install (Typst, pandoc, diagram CLIs, LanguageTool) and which ones need a key. Read \
     study_guide before writing or building anything, and study_guide('assignment') before reading a brief that \
     arrives as a photo. final_check runs the three text checks once over the finished text before delivering, \

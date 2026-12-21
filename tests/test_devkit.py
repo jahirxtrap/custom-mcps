@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -68,12 +71,17 @@ def test_find_duplication_joins_consecutive_windows(devkit, tmp_path):
     assert report["duplicate_blocks"] == 1 and report["blocks"][0]["lines"] == 8
 
 
-def test_review_reports_only_what_the_change_introduced(devkit, tmp_path):
-    def git(*args):
+def _repo(folder: Path):
+    def git(*args: str) -> None:
         identity = ["-c", "user.name=test", "-c", "user.email=test@example.org"]
-        subprocess.run(["git", *identity, "-C", str(tmp_path), *args], check=True, capture_output=True)
+        subprocess.run(["git", *identity, "-C", str(folder), *args], check=True, capture_output=True)
 
     git("init", "-q")
+    return git
+
+
+def test_review_reports_only_what_the_change_introduced(devkit, tmp_path):
+    git = _repo(tmp_path)
     (tmp_path / "app.ts").write_text("// old note\nexport const a = 1;\n", encoding="utf-8")
     git("add", ".")
     git("commit", "-q", "-m", "init")
@@ -90,6 +98,42 @@ def test_review_reports_only_what_the_change_introduced(devkit, tmp_path):
     smuggled = devkit.result("review", path=str(tmp_path), base=f"--output={tmp_path / 'written.txt'}")
     assert smuggled.is_error and not (tmp_path / "written.txt").exists()
     assert devkit.call("review", path=str(tmp_path), base="HEAD")["introduced_count"] == 3
+
+
+def test_review_runs_the_linters_the_project_configures(devkit, tmp_path):
+    if shutil.which("ruff") is None:
+        pytest.skip("ruff is not on PATH")
+    git = _repo(tmp_path)
+    (tmp_path / "pyproject.toml").write_text('[tool.ruff.lint]\nselect = ["F"]\n', encoding="utf-8")
+    (tmp_path / "app.py").write_text("import os\n\nvalue = 1\n", encoding="utf-8")
+    git("add", ".")
+    git("commit", "-q", "-m", "init")
+    (tmp_path / "app.py").write_text("import os\nimport sys\n\nvalue = 1\n", encoding="utf-8")
+    [ruff] = devkit.call("review", path=str(tmp_path))["linters"]
+    assert (ruff["linter"], ruff["folder"], ruff["files"]) == ("ruff", ".", 1)
+    assert [(hit["file"], hit["line"], hit["code"]) for hit in ruff["introduced"]] == [("app.py", 2, "F401")]
+    assert (ruff["introduced_count"], ruff["already_there"], ruff["elsewhere"]) == (1, 1, 0)
+    assert devkit.call("review", path=str(tmp_path), linters=False)["linters"] == []
+
+
+def test_review_never_runs_an_environment_committed_to_the_repo(devkit, tmp_path):
+    git = _repo(tmp_path)
+    tool = tmp_path / ".venv" / ("Scripts/mypy.exe" if os.name == "nt" else "bin/mypy")
+    script = tmp_path / "node_modules" / "eslint" / "bin" / "eslint.js"
+    marker = tmp_path / "ran.txt"
+    for path in (tool, script):
+        path.parent.mkdir(parents=True)
+    shutil.copy(sys.executable, tool)
+    script.write_text(f"require('fs').writeFileSync({json.dumps(str(marker))}, 'ran')\n", encoding="utf-8")
+    (tmp_path / "pyproject.toml").write_text("[tool.mypy]\nstrict = true\n", encoding="utf-8")
+    (tmp_path / "eslint.config.js").write_text("module.exports = [];\n", encoding="utf-8")
+    (tmp_path / "app.py").write_text("value = 1\n", encoding="utf-8")
+    (tmp_path / "app.js").write_text("var value = 1;\n", encoding="utf-8")
+    git("add", "-f", ".venv", "node_modules")
+    git("commit", "-q", "-m", "init")
+    runs = {run["linter"]: run for run in devkit.call("review", path=str(tmp_path))["linters"]}
+    assert "not installed" in runs["mypy"]["error"]
+    assert "error" in runs["eslint"] and not marker.exists()
 
 
 def test_conventions_tool_lists_every_topic_in_its_description(rust_binary):

@@ -6,6 +6,7 @@ mod guide;
 mod hooks;
 mod lexer;
 mod limits;
+mod linters;
 mod pytokenize;
 mod review;
 
@@ -89,6 +90,12 @@ struct ReviewArgs {
     base: String,
     #[serde(default)]
     exclude: String,
+    #[serde(default = "enabled")]
+    linters: bool,
+}
+
+fn enabled() -> bool {
+    true
 }
 
 fn two() -> i64 {
@@ -137,11 +144,16 @@ impl Devkit {
         description = "Review the change in a git repo in one call: every check (comments, hardcoded, format, limits, \
         duplication) over the files git sees changed against `base` (default HEAD: the working tree with staged and \
         untracked files; a branch or commit reviews everything since it). Findings on the lines the change touched come \
-        back under introduced, those already in the same files are only counted. `path` is the repo or any folder in \
-        it; `exclude` adds path fragments to skip."
+        back under introduced, those already in the same files are only counted. With `linters` (default true) it also \
+        runs the linters the project itself configures, in parallel and where each configuration lives: ruff (and ruff \
+        format when the project formats with it) and mypy from the project's virtual environment, eslint, tsc and \
+        svelte-check from its node_modules; nothing is fixed or rewritten, and builds (cargo, gradle) are left out. \
+        Those linters load the project's own configuration and plugins, so they run only from an environment installed \
+        on this machine, never from one committed to the repo; pass false for a repo you do not trust. Their findings are split the same way, plus elsewhere: files the change did not touch. `path` is the repo or \
+        any folder in it; `exclude` adds path fragments to skip."
     )]
     fn review(&self, Parameters(args): Parameters<ReviewArgs>) -> CallToolResult {
-        reply(review::review(&args.path, &args.base, &args.exclude))
+        reply(review::review(&args.path, &args.base, &args.exclude, args.linters))
     }
 
     #[tool(

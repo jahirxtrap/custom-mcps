@@ -2,12 +2,12 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::time::Duration;
 
+use compat::run_with_timeout;
 use indexmap::IndexMap;
 use serde_json::{Value, json};
 use web::net::http_error;
 
 use crate::markdown::{Plain, plain_text};
-use crate::process::run_with_timeout;
 
 const URL_VAR: &str = "LANGUAGETOOL_URL";
 const HOME_VAR: &str = "LANGUAGETOOL_HOME";

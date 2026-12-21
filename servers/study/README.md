@@ -11,8 +11,8 @@ the `toolkit` tool tells you exactly what to install.
 
 Written in Rust on [`rmcp`](https://docs.rs/rmcp): one binary serves every tool and is ready in
 about 0.01 s. Only what has no Rust equivalent runs in Python, in a short process the binary starts
-when a call needs it: `render_document` (ReportLab, python-docx, python-pptx), `template_inspect`
-and the text of a PDF in `reference_add` (pdfium). That process runs `worker/studyworker` with `uv`
+when a call needs it: `render_document` (ReportLab, python-docx, python-pptx), `template_inspect`,
+and the pages of a PDF in `pdf_inspect` and `reference_add` (pdfium). That process runs `worker/studyworker` with `uv`
 on the pinned `constraints.txt`, so the first such call installs nine wheels once and the next ones
 start in under a second. The writing checks, citations, links, concept maps, workspaces and `to_pdf`
 never touch Python; the concept map shapes text with rustybuzz (HarfBuzz), kerning included, as
@@ -31,6 +31,7 @@ Pillow does with libraqm, so a map comes out the same size on every system.
 | `render_document` | `spec`, `out_dir=""` | Build a document or deck. `format='docx'`: editable Word on the institution's template (its cover, logos, headers, styles and margins stay; cover texts replaced; content appended with its styles) or from scratch. `format='pptx'`: editable PowerPoint on a template's layouts (title, bullets with levels, image, table, notes per slide). `format='report'` and `'slides'`: ReportLab PDFs (outline, vector charts, images, two columns; 16:9 deck with reveal builds). A table is `table: {header, rows}` (or `header` and `rows` loose) in every format; the file takes the format's extension, and `ignored` names the keys a block or slide does not use. |
 | `template_inspect` | `path` | What a `.docx` or `.pptx` template offers: sections and margins, the styles it really uses and whether the ones `render_document` needs exist, the texts of cover, headers, footers and text boxes (what to replace or remove; a long text is clipped to 160 characters, and that clipped text works as a prefix in `remove`), or the slide size and every layout with its placeholders. Changes nothing. |
 | `to_pdf` | `path`, `out_dir=""`, `skip_empty_pages=true` | The PDF of a Word, PowerPoint or other office file, next to it or into `out_dir`, through a Gotenberg server (`gotenberg_url`) or else LibreOffice's `soffice` on PATH. `skip_empty_pages` drops the blank pages a section that starts on an odd page inserts; `false` keeps them for double-sided printing. Answers the path, the converter and the page count, or `available=false` with how to get a converter. |
+| `pdf_inspect` | `path`, `pages=""`, `text=false`, `render=true`, `out_dir=""` | A finished PDF checked in one call: page count, page sizes in mm with the paper they match and their orientation, blank pages, metadata, and every font with whether it is embedded. `pages` (`1-3,7`, all by default) picks the pages of `text` (their text, read by pdfium) and of the sheet `render` draws: one image of up to 12 pages in a grid with their numbers, a single page large enough to read. |
 | `cite` | `fields=""`, `doi=""`, `language=""` | APA 7 reference + in-text + BibTeX from fields, or resolve a DOI to BibTeX (network). Types: article, book, chapter (with editors), thesis, report, web (or online); an author in braces or `{"name", "group": true}` is an institution, written whole; `ignored` names the fields the type does not use and `warnings` the names of three or more words without a comma, which read as a person. `language` (any CSL locale: `es`, `de`, `pt-BR`...) writes APA's fixed words in that language and reads its month names. |
 | `check_links` | `text=""`, `path=""` | Open every URL in a text or under a path (a `.bib`, a Markdown file, a work folder; DOIs as doi.org links) and report the ones that do not answer: status or error, `file:line`, and the latest Internet Archive copy as the URL to cite instead. Only a 2xx passes; the status is reported, not judged. DOIs are checked at the registry; private hosts and credentialed URLs are never opened (network). |
 | `image_search` | `subject`, `kind=""` | Brief for sourcing a real image from free, openly licensed providers (Wikimedia Commons, Openverse, Google reusable, Flickr): search/API URLs + licensing checklist; AI only when explicitly asked. |
@@ -146,8 +147,8 @@ how to open one and write on it, never whose it is.
 
 ## Output contract
 
-`concept_map` returns a standard image block plus a `path=<abs> mime=image/png size=NxN` line.
-`render_document` writes a PDF and returns JSON with its path, format and page count; `to_pdf`
+`concept_map` returns a standard image block plus a `path=<abs> mime=image/png size=NxN` line, and
+`pdf_inspect` adds its JSON report after them. `render_document` writes a PDF and returns JSON with its path, format and page count; `to_pdf`
 returns JSON with the PDF's path, the converter and the page count. The server
 stays UI-agnostic; rendering the artifact to a user is the host agent's job.
 

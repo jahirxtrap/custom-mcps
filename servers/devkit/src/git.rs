@@ -25,7 +25,14 @@ fn folder(path: &str) -> &str {
 
 fn run(folder: &str, args: &[&str]) -> Result<String, String> {
     let output = Command::new("git")
-        .args(["--no-pager", "-c", "core.quotepath=off", "-C", folder])
+        .args([
+            "--no-pager",
+            "-c",
+            "core.quotepath=off",
+            "-c",
+            "safe.bareRepository=explicit",
+        ])
+        .args(["-C", folder])
         .args(args)
         .stdin(Stdio::null())
         .output()
@@ -99,6 +106,11 @@ pub fn changes(root: &str, base: &str) -> Result<(String, Changes), String> {
         }
     }
     Ok((against, changed))
+}
+
+pub fn tracked(root: &str, path: &str) -> bool {
+    let wanted = format!(":(top,icase,literal){path}");
+    run(root, &["ls-files", "--cached", "--", &wanted]).map_or(true, |listed| !listed.py_strip().is_empty())
 }
 
 pub fn recent_subjects(path: &str, count: i64) -> Result<Vec<String>, String> {

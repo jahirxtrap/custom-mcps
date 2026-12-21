@@ -160,7 +160,9 @@ tools look at the real code and history. Read-only.
   without being asked for again.
 - **review** is the one call to make when a task is done: every check below over the files git sees
   changed (against HEAD or a branch), split into what the change introduced and what was already
-  there, so the answer is the work's own findings instead of the whole tree's history.
+  there, so the answer is the work's own findings instead of the whole tree's history. The linters the
+  project itself configures (ruff, mypy, eslint, tsc, svelte-check) run in the same call, in parallel,
+  and are split the same way.
 - **commit_style** reads the repo's git log so a new commit message matches the existing style —
   no Co-Authored-By.
 - **find_hardcoded** flags colors (`#hex`, `Color(0xFF…)`, any stack, Svelte/Vue/CSS styles included),
@@ -221,8 +223,10 @@ tells you exactly what to install.
   TeX, no browser, no Office — it all ships with the server. **template_inspect** reads a
   template first and says what to replace and which layouts exist. **to_pdf** turns the Word or
   PowerPoint deliverable into its PDF through a Gotenberg server or a local LibreOffice, dropping
-  the blank pages a section inserts unless asked to keep them. **final_check** runs the three
-  text checks in one call over the finished text.
+  the blank pages a section inserts unless asked to keep them. **pdf_inspect** checks a finished PDF
+  before it is delivered: pages, sizes in mm, blank pages, metadata, every font and whether it is
+  embedded, a page's text, and one image of the chosen pages to see how they look. **final_check**
+  runs the three text checks in one call over the finished text.
 - **image_search** briefs where to source a real image from free, openly licensed providers
   (Wikimedia Commons, Openverse, Google reusable, Flickr) with a licensing checklist, and generates
   with AI only when you explicitly ask.

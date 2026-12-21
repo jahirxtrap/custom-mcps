@@ -15,8 +15,8 @@ from reportlab.pdfgen import canvas
 
 TOOLS = [
     "area_add", "burstiness", "check_links", "cite", "concept_map", "final_check", "grammar_check", "image_search",
-    "reference_add", "render_document", "study_guide", "template_inspect", "to_pdf", "toolkit", "workspace_init",
-    "workspace_status", "writing_check",
+    "pdf_inspect", "reference_add", "render_document", "study_guide", "template_inspect", "to_pdf", "toolkit",
+    "workspace_init", "workspace_status", "writing_check",
 ]
 JAR = "languagetool-commandline.jar"
 
@@ -157,6 +157,24 @@ def test_concept_map_returns_the_image_and_its_path(study, tmp_path):
 def test_concept_map_font_draws_accents(study, tmp_path):
     images = [_map(study, tmp_path, {"central": text})[0] for text in ("á", "à", "ñ", "n")]
     assert images[0] != images[1] and images[2] != images[3]
+
+
+def test_pdf_inspect_reports_pages_fonts_and_a_sheet_of_the_chosen_pages(study, tmp_path):
+    source = _pdf(tmp_path / "work.pdf", [["First page"], [], ["Third page"]])
+    result = study.result("pdf_inspect", path=str(source), pages="1,3", text=True, out_dir=str(tmp_path))
+    image, line, text = result.content
+    report = json.loads(text.text)
+    assert (image.type, image.mime_type) == ("image", "image/png") and line.text.endswith("pages=1, 3")
+    assert Path(report["sheet"]).read_bytes() == base64.b64decode(image.data)
+    assert (report["pages"], report["blank_pages"], report["rendered_pages"]) == (3, "2", "1, 3")
+    assert report["page_sizes"] == [{"size": "210 x 297 mm", "paper": "A4", "orientation": "portrait", "pages": "1-3"}]
+    assert [(font["name"], font["embedded"]) for font in report["fonts"]] == [("Helvetica", False)]
+    assert report["fonts_not_embedded"] == 1
+    assert {page: words.strip() for page, words in report["text"].items()} == {"1": "First page", "3": "Third page"}
+    quiet = study.call("pdf_inspect", path=str(source), render=False)
+    assert "sheet" not in quiet and "text" not in quiet and quiet["pages"] == 3
+    assert "falls outside 1-3" in study.result("pdf_inspect", path=str(source), pages="2-5").content[0].text
+    assert "is not a PDF" in study.call("pdf_inspect", path=__file__)["error"]
 
 
 def test_study_guide_topics_aliases_and_toolkit(study):

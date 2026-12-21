@@ -1,7 +1,7 @@
 {
   "name": "study",
-  "version": "0.10.1",
-  "description": "Academic study work by data: anti-AI writing checks, grammar check through LanguageTool, editable Word and PowerPoint on the institution's template and their PDFs, APA citations, reference links checked with an archived fallback, concept maps, typeset PDFs and decks, free-image sourcing, multi-area workspaces.",
+  "version": "0.11.0",
+  "description": "Academic study work by data: anti-AI writing checks, grammar check through LanguageTool, editable Word and PowerPoint on the institution's template and their PDFs, PDFs checked before delivery (sizes, fonts, blank pages, a sheet of the pages), APA citations, reference links checked with an archived fallback, concept maps, typeset PDFs and decks, free-image sourcing, multi-area workspaces.",
   "author": {
     "name": "jahirtrap",
     "url": "https://github.com/jahirxtrap"

@@ -1,11 +1,12 @@
 [project]
 name = "study-worker"
-version = "0.10.1"
-description = "The Python part of the study server: ReportLab PDFs, Word and PowerPoint on a template, PDF text by pdfium."
+version = "0.11.0"
+description = "The Python part of the study server: ReportLab PDFs, Word and PowerPoint on a template, PDF text and pages by pdfium."
 requires-python = ">=3.11"
 license = "MIT"
 authors = [{ name = "jahirtrap" }]
 dependencies = [
+    "pillow>=13.0",
     "pypdfium2>=5.15",
     "python-docx>=1.2",
     "python-pptx>=1.0",
