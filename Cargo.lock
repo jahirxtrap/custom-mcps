@@ -1277,7 +1277,7 @@ dependencies = [
 
 [[package]]
 name = "modkit-mcp"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "compat",
  "fancy-regex",

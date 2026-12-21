@@ -216,12 +216,21 @@ pub fn release_check(path: &str) -> Result<Value, String> {
         .find_map(|target| target.changelog.clone())
         .unwrap_or_else(|| DEFAULT_CHANGELOG.into());
     let changelog_path = base.join(&changelog_name);
-    let changelog_text = if changelog_path.is_file() {
+    let inside = changelog_path
+        .canonicalize()
+        .ok()
+        .zip(base.canonicalize().ok())
+        .is_some_and(|(file, folder)| file.starts_with(folder));
+    let changelog_text = if inside && changelog_path.is_file() {
         read_text(&changelog_path)?
     } else {
         String::new()
     };
-    if changelog_text.trim().is_empty() {
+    if changelog_path.exists() && !inside {
+        issues.push(format!(
+            "{changelog_name} points outside the version folder, so it was not read"
+        ));
+    } else if changelog_text.trim().is_empty() {
         issues.push(format!("{changelog_name} is missing or empty"));
     }
     let mut listed = Vec::new();

@@ -1,6 +1,6 @@
 [package]
 name = "modkit-mcp"
-version = "0.5.0"
+version = "0.5.1"
 description = "Read-only MCP server for multiloader Minecraft mod workspaces."
 edition.workspace = true
 license.workspace = true

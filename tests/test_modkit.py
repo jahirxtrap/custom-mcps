@@ -182,6 +182,11 @@ def test_release_check_reads_publish_mods_the_changelog_and_the_version_step(mod
     assert any("publishes for 26.1 but minecraft_version is 26.2" in issue for issue in report["issues"])
     (newer / "CHANGELOG.md").write_text("- Update to 26.2\n", encoding="utf-8")
     assert modkit.call("release_check", path=str(newer))["changelog"]["head"] == ["- Update to 26.2"]
+    (tmp_path / "secret.txt").write_text("private line\n", encoding="utf-8")
+    outside = PUBLISH.replace('file("CHANGELOG.md")', 'file("../../secret.txt")')
+    (newer / "fabric" / "build.gradle").write_text(outside, encoding="utf-8")
+    escaped = modkit.call("release_check", path=str(newer))
+    assert escaped["changelog"]["head"] == [] and any("outside the version folder" in i for i in escaped["issues"])
 
 
 def test_check_json(modkit, workspace):
