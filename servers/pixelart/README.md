@@ -6,8 +6,9 @@ project, engine or game. The pixel-art principles are embedded, so it is self-co
 for reference-driven design and sprite animation it points to the complementary
 [pixel-art-sprites](https://github.com/omer-metin/skills-for-antigravity) skill.
 
-Built on [`fastmcp`](https://gofastmcp.com) + [`pillow`](https://python-pillow.org),
-on top of its [`pixellib`](src/pixellib) library.
+Written in Rust on [`rmcp`](https://docs.rs/rmcp) and the [`image`](https://docs.rs/image) crate: one
+binary, ready in about 0.01 s. It draws what the Python server drew pixel for pixel: the same ramps
+and rounding, the same shading, and Pillow's own alpha compositing for the checkerboard preview.
 
 ## Tools
 
@@ -55,23 +56,12 @@ showing the image is the host agent's job (e.g. a client that renders markdown i
 
 ## Integrations
 
-- **Pillow** — all raster I/O and NEAREST upscaling.
-- **pixellib** — the shared grid/ramp/shade/outline/preview engine.
+- **image** — reads PNG, JPEG, GIF, WebP, BMP, TIFF, TGA, ICO and PNM references, writes the PNGs.
 - **pixel-art-sprites skill** (complementary, not required): reference-driven design, sprite-sheet
   animation, Aseprite workflows. Install with this server's own setup
   `uv run python servers/pixelart/setup.py`, or directly:
   `npx skills add https://github.com/omer-metin/skills-for-antigravity --skill pixel-art-sprites`.
 - **Optional, future**: an Aseprite-CLI importer, enabled only if `aseprite` is on PATH.
-
-## Run / register
-
-```bash
-# from the repo root
-uv run pixelart-mcp                 # run the server over stdio
-
-# register for every Claude Code session (user scope)
-claude mcp add pixelart -s user -- uv run --project /path/to/custom-mcps pixelart-mcp
-```
 
 ## Install as a Claude Code plugin
 
@@ -79,4 +69,12 @@ claude mcp add pixelart -s user -- uv run --project /path/to/custom-mcps pixelar
 /plugin install pixelart --marketplace jahirxtrap/custom-mcps
 ```
 
-The plugin runs the copy Claude Code installed, with `uv run` (it needs [uv](https://docs.astral.sh/uv/)), and stays on that version until you update the plugin. To register it on its own for any MCP client instead, see the [root README](../../README.md#use-it-from-claude-code).
+The plugin needs [uv](https://docs.astral.sh/uv/), which runs `launch.py`: on the first start of each
+version it downloads the binary for your system (Windows, macOS or Linux, x86_64 or ARM64) from this
+repository's GitHub release `pixelart-<version>`, checks it against the release's `SHA256SUMS`, keeps
+it in the plugin's `bin/` folder and starts it; later starts run the kept binary. It stays on that
+version until you update the plugin.
+
+Build it from a checkout with `cargo build --release -p pixelart-mcp` (the binary lands in
+`target/release`); `scripts/register.py` registers that binary for any MCP client, see the
+[root README](../../README.md#use-it-from-claude-code).

@@ -11,11 +11,9 @@ resolution-markers = [
 
 [manifest]
 members = [
-    "buildkit-mcp",
     "custom-mcps",
-    "pixelart-mcp",
-    "sfx-mcp",
-    "study-mcp",
+    "sfx-worker",
+    "study-worker",
 ]
 
 [[package]]
@@ -68,24 +66,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/79/34/c0cfdaee9c796c8381439fed0fcab62810753b8b0adb1ec88fa7f41eaa5d/beartype-0.23.1.tar.gz", hash = "sha256:8b805f246b32931c74f2b321ea0939fe5bb2ff43c12a3eff19cc4c854b832e1d", size = 1993714, upload-time = "2026-10-11T05:36:55.251Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/1c/cb/2f6aa982e2860c1156830db3da7f823b71784ed7d533ca289ea9b6c6347a/beartype-0.23.1-py3-none-any.whl", hash = "sha256:4461b4dc57e3fdd6c8a8464b22cf118002eea107c33e9fef651c69068ab3cce3", size = 1582101, upload-time = "2026-10-11T05:36:52.431Z" },
-]
-
-[[package]]
-name = "buildkit-mcp"
-version = "0.2.3"
-source = { editable = "servers/buildkit" }
-dependencies = [
-    { name = "fastmcp" },
-    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
-    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
-    { name = "pillow" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "fastmcp", specifier = ">=4.2" },
-    { name = "numpy", specifier = ">=1.26" },
-    { name = "pillow", specifier = ">=13.0" },
 ]
 
 [[package]]
@@ -496,28 +476,26 @@ name = "custom-mcps"
 version = "0"
 source = { virtual = "." }
 dependencies = [
-    { name = "buildkit-mcp" },
-    { name = "pixelart-mcp" },
-    { name = "sfx-mcp" },
-    { name = "study-mcp" },
+    { name = "sfx-worker" },
+    { name = "study-worker" },
 ]
 
 [package.dev-dependencies]
 dev = [
+    { name = "fastmcp" },
     { name = "pytest" },
     { name = "ruff" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "buildkit-mcp", editable = "servers/buildkit" },
-    { name = "pixelart-mcp", editable = "servers/pixelart" },
-    { name = "sfx-mcp", editable = "servers/sfx" },
-    { name = "study-mcp", editable = "servers/study" },
+    { name = "sfx-worker", editable = "servers/sfx" },
+    { name = "study-worker", editable = "servers/study" },
 ]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "fastmcp", specifier = ">=4.2" },
     { name = "pytest", specifier = ">=8" },
     { name = "ruff", specifier = ">=0.11" },
 ]
@@ -1272,21 +1250,6 @@ wheels = [
 ]
 
 [[package]]
-name = "pixelart-mcp"
-version = "0.2.3"
-source = { editable = "servers/pixelart" }
-dependencies = [
-    { name = "fastmcp" },
-    { name = "pillow" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "fastmcp", specifier = ">=4.2" },
-    { name = "pillow", specifier = ">=13.0" },
-]
-
-[[package]]
 name = "platformdirs"
 version = "4.16.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1934,24 +1897,15 @@ wheels = [
 ]
 
 [[package]]
-name = "sfx-mcp"
-version = "0.2.3"
+name = "sfx-worker"
+version = "0.3.0"
 source = { editable = "servers/sfx" }
 dependencies = [
-    { name = "fastmcp" },
-    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
-    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
-    { name = "pillow" },
     { name = "soundfile" },
 ]
 
 [package.metadata]
-requires-dist = [
-    { name = "fastmcp", specifier = ">=4.2" },
-    { name = "numpy", specifier = ">=2.0" },
-    { name = "pillow", specifier = ">=13.0" },
-    { name = "soundfile", specifier = ">=0.12" },
-]
+requires-dist = [{ name = "soundfile", specifier = ">=0.14" }]
 
 [[package]]
 name = "soundfile"
@@ -2002,12 +1956,10 @@ wheels = [
 ]
 
 [[package]]
-name = "study-mcp"
-version = "0.7.0"
+name = "study-worker"
+version = "0.8.0"
 source = { editable = "servers/study" }
 dependencies = [
-    { name = "fastmcp" },
-    { name = "pillow" },
     { name = "pypdfium2" },
     { name = "python-docx" },
     { name = "python-pptx" },
@@ -2016,8 +1968,6 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "fastmcp", specifier = ">=4.2" },
-    { name = "pillow", specifier = ">=13.0" },
     { name = "pypdfium2", specifier = ">=5.15" },
     { name = "python-docx", specifier = ">=1.2" },
     { name = "python-pptx", specifier = ">=1.0" },

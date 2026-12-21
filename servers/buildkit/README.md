@@ -3,9 +3,12 @@
 An MCP server for **designing low-poly 3D structures by data** — buildings, houses, walls, trees,
 props. It is the 3D counterpart of `pixelart`: it carries the **design principles**, gathers
 **references**, lets you **define** a structure by spec, **previews** it (isometric + silhouette), and
-**checks** it — then emits a **Godot-ready def**. Free and self-contained (Pillow + NumPy, no GPU, no
-paid services). It does **not** sculpt detailed/organic art and does not do a final render — that is
-the engine's job.
+**checks** it — then emits a **Godot-ready def**. Free and self-contained (no GPU, no paid services).
+It does **not** sculpt detailed/organic art and does not do a final render — that is the engine's job.
+
+Written in Rust on [`rmcp`](https://docs.rs/rmcp) and the [`image`](https://docs.rs/image) crate: one
+binary, ready in about 0.01 s. It draws what the Python server drew pixel for pixel: the same camera,
+the same z-buffered fan of triangles, and dot products fused the way numpy's OpenBLAS does them.
 
 It fits Vorenth's actual pipeline: `house_builder.gd` already builds houses from a `def` dictionary
 (`size`, `height`, `roof_height`, `wall_color`, `door`) using boxes + a `SurfaceTool` roof. buildkit
@@ -48,12 +51,18 @@ designs and previews that spec, and `godot_def` emits it in the same shape.
 `render_preview` returns a standard image block plus a `path=<abs> mime=image/png size=NxN view=...`
 line. The server stays UI-agnostic; showing the image is the host agent's job.
 
-See [`src/formkit`](src/formkit) for the underlying library.
-
 ## Install as a Claude Code plugin
 
 ```
 /plugin install buildkit --marketplace jahirxtrap/custom-mcps
 ```
 
-The plugin runs the copy Claude Code installed, with `uv run` (it needs [uv](https://docs.astral.sh/uv/)), and stays on that version until you update the plugin. To register it on its own for any MCP client instead, see the [root README](../../README.md#use-it-from-claude-code).
+The plugin needs [uv](https://docs.astral.sh/uv/), which runs `launch.py`: on the first start of each
+version it downloads the binary for your system (Windows, macOS or Linux, x86_64 or ARM64) from this
+repository's GitHub release `buildkit-<version>`, checks it against the release's `SHA256SUMS`, keeps
+it in the plugin's `bin/` folder and starts it; later starts run the kept binary. It stays on that
+version until you update the plugin.
+
+Build it from a checkout with `cargo build --release -p buildkit-mcp` (the binary lands in
+`target/release`); `scripts/register.py` registers that binary for any MCP client, see the
+[root README](../../README.md#use-it-from-claude-code).

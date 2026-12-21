@@ -1,0 +1,13 @@
+[package]
+name = "web"
+version = "0.1.0"
+description = "URLs read the way urllib reads them, and connections that only reach public addresses."
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+compat.workspace = true
+ureq.workspace = true

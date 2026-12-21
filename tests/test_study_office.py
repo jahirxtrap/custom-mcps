@@ -6,9 +6,10 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from PIL import Image
 from pptx import Presentation
-from studykit import final_check, inspect_template, render_document, workspace_init, workspace_status
-from studykit.assets import TOOLS_PATHS
-from studykit.grammar import HOME_VAR, URL_VAR
+from reportlab.pdfgen import canvas
+from studyworker.office import inspect_template
+from studyworker.pdf import pdf_pages
+from studyworker.render import render_document
 
 
 @pytest.fixture
@@ -49,9 +50,9 @@ def test_docx_on_a_template_replaces_cover_texts_and_appends_content(tmp_path, w
         "format": "docx",
         "template": str(word_template),
         "replace": {
-            "STUDENT NAME": "Ana Perez",
-            "COURSE": "Didactics",
-            "PROGRAM": "Pedagogy",
+            "STUDENT NAME": "Jane Doe",
+            "COURSE": "Course X",
+            "PROGRAM": "Program Y",
             "UNIVERSITY OF EXAMPLE": "UNIVERSITY X",
         },
         "remove": ["Sample paragraph to drop."],
@@ -75,8 +76,8 @@ def test_docx_on_a_template_replaces_cover_texts_and_appends_content(tmp_path, w
 
     report = inspect_template(str(out))
     texts = [item["text"] for item in report["body"]]
-    assert texts[:4] == ["Ana Perez", "Didactics", "Cover:", "Pedagogy"]
-    assert report["text_boxes"] == ["Pedagogy"]
+    assert texts[:4] == ["Jane Doe", "Course X", "Cover:", "Program Y"]
+    assert report["text_boxes"] == ["Program Y"]
     assert report["headers_footers"] == {"header": ["UNIVERSITY X"]}
     assert "Sample paragraph to drop." not in texts
     assert "Introduction" in texts and "First paragraph." in texts and "A quote." in texts
@@ -96,10 +97,10 @@ def test_docx_on_a_template_replaces_cover_texts_and_appends_content(tmp_path, w
 
 def test_docx_without_template_writes_a_title_block(tmp_path):
     out = tmp_path / "plain.docx"
-    spec = {"format": "docx", "title": "My essay", "author": "Ana", "blocks": [{"type": "text", "text": "Body."}]}
+    spec = {"format": "docx", "title": "My essay", "author": "Jane", "blocks": [{"type": "text", "text": "Body."}]}
     render_document(spec, out)
     texts = [item["text"] for item in inspect_template(str(out))["body"]]
-    assert texts == ["My essay", "Ana", "Body."]
+    assert texts == ["My essay", "Jane", "Body."]
 
 
 def test_template_inspect_clips_long_texts_and_keeps_every_paragraph(tmp_path):
@@ -193,41 +194,11 @@ def test_template_inspect_rejects_other_files(tmp_path):
         inspect_template(str(other))
 
 
-def test_final_check_bundles_the_three_checks(monkeypatch):
-    monkeypatch.delenv(URL_VAR, raising=False)
-    monkeypatch.delenv(HOME_VAR, raising=False)
-    monkeypatch.setattr("studykit.grammar.shutil.which", lambda name: None)
-    report = final_check("It is important to note that we delve into it. Short.", "en-US")
-    assert set(report) == {"summary", "writing", "burstiness", "grammar"}
-    assert report["writing"]["score"] < 100 and report["grammar"]["available"] is False
-    assert report["summary"].startswith("writing ") and "grammar not checked" in report["summary"]
-
-
-def test_workspace_status_lists_what_the_workspace_really_holds(tmp_path):
-    workspace_init(str(tmp_path), ["Physics"])
-    (tmp_path / "tools" / "cover.py").write_text('"""Cover page with the institution banner."""\n', encoding="utf-8")
-    (tmp_path / "templates" / "format.docx").write_bytes(b"x")
-    (tmp_path / "memory" / "works" / "2026-11-15-essay.md").write_text(
-        "---\ndate: 2026-11-15\narea: physics\nkind: essay\nformat: docx\nstatus: delivered\n"
-        "files:\n  - areas/physics/out/essay.docx\n---\nbrief\n",
-        encoding="utf-8",
-    )
-    area = tmp_path / "areas" / "physics"
-    (area / "documents" / "essay").mkdir(parents=True)
-    (area / "documents" / "essay" / "build.py").write_text("", encoding="utf-8")
-    (area / "slides" / "talk").mkdir(parents=True)
-    (area / "out" / "essay.docx").write_bytes(b"")
-    (area / "out" / "talk.pptx").write_bytes(b"")
-
-    status = workspace_status(str(tmp_path))
-    assert status["tools"] == [
-        {"module": "cover", "does": "Cover page with the institution banner."},
-        {"module": "paths", "does": TOOLS_PATHS.splitlines()[0].strip('"')},
-    ]
-    templates = {"docx": ["format.docx"], "json": ["concept-map-example.json"], "typ": ["paper-apa7.typ"]}
-    assert status["templates"] == templates
-    assert status["works"] == {"count": 1, "by_status": {"delivered": 1}}
-    physics = status["areas"][0]
-    assert physics["works"] == {"documents": ["essay"], "slides": ["talk"]}
-    assert (physics["scripts"], physics["deliverables"]) == (1, {"docx": 1, "pptx": 1})
-    assert (tmp_path / "tools" / "README.md").exists() and (tmp_path / "memory" / "works" / "README.md").exists()
+def test_pdf_pages_come_out_in_order(tmp_path):
+    path = tmp_path / "two.pdf"
+    document = canvas.Canvas(str(path))
+    for text in ("first page", "second page"):
+        document.drawString(72, 760, text)
+        document.showPage()
+    document.save()
+    assert [page.strip() for page in pdf_pages(str(path))] == ["first page", "second page"]

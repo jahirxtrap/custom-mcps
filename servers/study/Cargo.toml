@@ -1,0 +1,29 @@
+[package]
+name = "study-mcp"
+version = "0.8.0"
+description = "MCP server for academic study work by data, any field and any language."
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+base64.workspace = true
+compat.workspace = true
+fancy-regex.workspace = true
+indexmap.workspace = true
+lopdf.workspace = true
+png.workspace = true
+pyworker.workspace = true
+rmcp.workspace = true
+ruff_python_ast.workspace = true
+ruff_python_parser.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+skrifa.workspace = true
+tiny-skia.workspace = true
+tokio.workspace = true
+unicode-normalization.workspace = true
+ureq.workspace = true
+web.workspace = true

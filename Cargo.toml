@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/compat", "servers/devkit", "servers/i18n", "servers/modkit", "servers/uikit"]
+members = ["crates/compat", "crates/pyworker", "crates/web", "servers/buildkit", "servers/devkit", "servers/i18n", "servers/modkit", "servers/pixelart", "servers/sfx", "servers/study", "servers/uikit"]
 resolver = "3"
 
 [workspace.package]
@@ -13,7 +13,11 @@ base64 = "0.23"
 compat = { path = "crates/compat" }
 entities = "1.0"
 fancy-regex = "0.21"
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "pnm", "tga", "tiff", "webp"] }
 indexmap = { version = "2.15", features = ["serde"] }
+lopdf = { version = "0.48", default-features = false }
+png = "0.18"
+pyworker = { path = "crates/pyworker" }
 ruff_python_ast = "0.0.25"
 ruff_python_parser = "0.0.25"
 ruff_text_size = "0.0.25"
@@ -21,8 +25,12 @@ rmcp = { version = "3.16", default-features = false, features = ["macros", "serv
 roxmltree = "0.21"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["arbitrary_precision", "preserve_order"] }
+skrifa = "0.50"
+tiny-skia = "0.12"
 tokio = { version = "1.55", features = ["io-std", "macros", "rt"] }
+unicode-normalization = "0.1.26"
 ureq = { version = "3.6", default-features = false, features = ["rustls"] }
+web = { path = "crates/web" }
 
 [profile.release]
 codegen-units = 1

@@ -12,7 +12,6 @@ mod re;
 mod review;
 mod svg;
 mod tokens;
-mod url;
 
 use std::error::Error;
 

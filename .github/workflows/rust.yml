@@ -6,6 +6,7 @@ on:
     paths:
       - Cargo.toml
       - Cargo.lock
+      - crates/**
       - servers/*/Cargo.toml
       - servers/*/src/**.rs
       - .github/workflows/rust.yml

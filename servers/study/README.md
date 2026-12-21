@@ -9,6 +9,15 @@ PDFs and decks, source images from free licensed providers, and scaffold a multi
 knowledge; you choose the field. For what it doesn't reimplement (Word, deep research, diagrams),
 the `toolkit` tool tells you exactly what to install.
 
+Written in Rust on [`rmcp`](https://docs.rs/rmcp): one binary serves every tool and is ready in
+about 0.01 s. Only what has no Rust equivalent runs in Python, in a short process the binary starts
+when a call needs it: `render_document` (ReportLab, python-docx, python-pptx), `template_inspect`
+and the text of a PDF in `reference_add` (pdfium). That process runs `worker/studyworker` with `uv`
+on the pinned `constraints.txt`, so the first such call installs nine wheels once and the next ones
+start in under a second. The writing checks, citations, links, concept maps, workspaces and `to_pdf`
+never touch Python; the concept map measures text with the font's own TrueType hinting, as FreeType
+does for Pillow, so a map comes out the same size the Python server drew it.
+
 ## Tools
 
 | Tool | Args | What it does |
@@ -28,7 +37,7 @@ the `toolkit` tool tells you exactly what to install.
 | `toolkit` | `topic=""` | The ecosystem to install (documents, slides, research, citations, diagrams, typst, images, video, humanize, grammar): commands, API keys, how to configure them. |
 | `workspace_init` | `path`, `areas=""` | Scaffold a multi-area study workspace (conventions, styles, memory, areas, one `requirements.txt` for every work's scripts, `tools/paths.py`) with a generated CLAUDE.md. |
 | `area_add` | `path`, `name` | Add a study area with its knowledge base and reference library. |
-| `reference_add` | `path`, `area`, `fields`, `file=""` | Register a reference (BibTeX + index row, copy source, convert it to readable Markdown: PDFs read in-process with pypdfium2, every Unicode character kept, plus a cleanup of repeated headers, page numbers, broken lines and ligatures; other formats through pandoc). A key the area's `.bib` already holds gets the next year suffix (`doe2024a`); a year that is not four digits is left out and a month is written as BibLaTeX reads it. |
+| `reference_add` | `path`, `area`, `fields`, `file=""` | Register a reference (BibTeX + index row, copy source, convert it to readable Markdown: PDFs read by pdfium, every Unicode character kept, plus a cleanup of repeated headers, page numbers, broken lines and ligatures; other formats through pandoc). A key the area's `.bib` already holds gets the next year suffix (`doe2024a`); a year that is not four digits is left out and a month is written as BibLaTeX reads it. |
 | `workspace_status` | `path` | What the workspace really holds: per area its references, sources, works by folder, scripts and deliverables by type, and the `.bib` entries a strict BibLaTeX reader (Typst, biber) refuses; at the root the templates, the shared `tools/` modules with their docstring line, and the work files by status. |
 
 ## The workspace
@@ -129,8 +138,8 @@ There is no default. Before building a document or a deck, the server's guidance
 | Technical deck: vector charts, reveal builds, exact layout | `render_document` slides (ReportLab) |
 | The PDF of a Word or PowerPoint deliverable | `to_pdf` (Gotenberg or LibreOffice) |
 
-ReportLab, python-docx and python-pptx ship with the server (studykit dependencies installed as
-wheels) and need no system install: no TeX, no browser, no Office. None of them reads BibTeX or
+ReportLab, python-docx and python-pptx ship with the plugin's Python part (wheels `uv` installs on
+its first use) and need no system install: no TeX, no browser, no Office. None of them reads BibTeX or
 processes CSL — build the reference strings with `cite` or pandoc first, then pass them in. The
 institution's format is a file the student hands over once, kept in `templates/`; the server knows
 how to open one and write on it, never whose it is.
@@ -142,7 +151,7 @@ how to open one and write on it, never whose it is.
 returns JSON with the PDF's path, the converter and the page count. The server
 stays UI-agnostic; rendering the artifact to a user is the host agent's job.
 
-See [`src/studykit`](src/studykit) for the underlying library.
+The Rust sources are in [`src`](src) and the Python part in [`worker/studyworker`](worker/studyworker).
 
 ## Install as a Claude Code plugin
 
@@ -150,4 +159,15 @@ See [`src/studykit`](src/studykit) for the underlying library.
 /plugin install study --marketplace jahirxtrap/custom-mcps
 ```
 
-The plugin runs the copy Claude Code installed, with `uv run` (it needs [uv](https://docs.astral.sh/uv/)), and stays on that version until you update the plugin. It also starts the `openalex` and `semantic-scholar` research servers (pinned versions, through `npx` and `uvx`), and its options hold the keys and the LanguageTool location (see above). Its optional toolkit setup is still its own step. To register it on its own for any MCP client instead, see the [root README](../../README.md#use-it-from-claude-code).
+The plugin needs [uv](https://docs.astral.sh/uv/), which runs `launch.py`: on the first start of each
+version it downloads the binary for your system (Windows, macOS or Linux, x86_64 or ARM64) from this
+repository's GitHub release `study-<version>`, checks it against the release's `SHA256SUMS`, keeps it
+in the plugin's `bin/` folder and starts it; later starts run the kept binary. Its `PLUGIN_ROOT`
+setting tells the binary where the Python part lives. It stays on that version until you update the
+plugin. It also starts the `openalex` and `semantic-scholar` research servers (pinned versions,
+through `npx` and `uvx`), and its options hold the keys and the LanguageTool location (see above). Its
+optional toolkit setup is still its own step.
+
+Build it from a checkout with `cargo build --release -p study-mcp` (the binary lands in
+`target/release`); `scripts/register.py` registers that binary with `PLUGIN_ROOT` pointing at this
+folder, see the [root README](../../README.md#use-it-from-claude-code).

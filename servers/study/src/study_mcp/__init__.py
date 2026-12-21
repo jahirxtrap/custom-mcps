@@ -1,1 +1,0 @@
-"""study MCP server package."""

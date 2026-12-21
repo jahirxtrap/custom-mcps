@@ -5,7 +5,9 @@ use indexmap::IndexMap;
 use serde_json::{Map, Value, json};
 
 use crate::color::{Color, parse};
-use crate::py::{self, py_str, truthy};
+use compat::{py_str, truthy};
+
+use crate::py;
 use crate::re::{Regex, captures, group, hit, pattern};
 
 pub type Theme = IndexMap<String, Color>;

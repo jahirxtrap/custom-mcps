@@ -5,10 +5,8 @@ description = "Personal collection of standalone, engine-agnostic MCP servers."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-    "pixelart-mcp",
-    "sfx-mcp",
-    "study-mcp",
-    "buildkit-mcp",
+    "sfx-worker",
+    "study-worker",
 ]
 
 [tool.uv]
@@ -16,16 +14,14 @@ package = false
 
 [tool.uv.workspace]
 members = ["servers/*"]
-exclude = ["servers/devkit", "servers/i18n", "servers/modkit", "servers/uikit"]
+exclude = ["servers/buildkit", "servers/devkit", "servers/i18n", "servers/modkit", "servers/pixelart", "servers/uikit"]
 
 [tool.uv.sources]
-pixelart-mcp = { workspace = true }
-sfx-mcp = { workspace = true }
-study-mcp = { workspace = true }
-buildkit-mcp = { workspace = true }
+sfx-worker = { workspace = true }
+study-worker = { workspace = true }
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.11"]
+dev = ["fastmcp>=4.2", "pytest>=8", "ruff>=0.11"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

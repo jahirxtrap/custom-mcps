@@ -31,9 +31,8 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from studykit import toolkit
-
 PLUGIN_SERVERS = Path(__file__).resolve().parent / ".mcp.json"
+LAUNCHER = Path(__file__).resolve().parent / "launch.py"
 PLUGIN_ROOT_VAR = "${CLAUDE_PLUGIN_ROOT}"
 WARM_TIMEOUT = 300
 CLAUDE = shutil.which("claude") or "claude"
@@ -303,6 +302,18 @@ def warm_bundled_servers() -> None:
             print(f"  {name}: not cached ({error.__class__.__name__}); it downloads on first use")
 
 
+def write_toolkit(workspace: Path) -> None:
+    done = subprocess.run(
+        [sys.executable, str(LAUNCHER), "toolkit"],
+        capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL,
+    )
+    if done.returncode != 0:
+        detail = (done.stderr or done.stdout).strip().splitlines()
+        print(f"  TOOLKIT.md not written: {detail[-1] if detail else 'the study binary did not start'}")
+        return
+    (workspace / "TOOLKIT.md").write_text(done.stdout.strip() + "\n", encoding="utf-8", newline="\n")
+
+
 def write_mcp_json(workspace: Path) -> None:
     video = workspace / "external" / "video-audio-mcp"
     if not (video / "server.py").exists():
@@ -378,7 +389,7 @@ def workspace_setup(workspace: Path, all_: bool, skills_from: str) -> None:
         install_video_audio(workspace)
     write_mcp_json(workspace)
     warm_bundled_servers()
-    (workspace / "TOOLKIT.md").write_text(toolkit() + "\n", encoding="utf-8", newline="\n")
+    write_toolkit(workspace)
     update_gitignore(workspace)
 
     styles = workspace / "styles"

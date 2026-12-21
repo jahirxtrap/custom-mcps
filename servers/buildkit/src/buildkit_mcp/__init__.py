@@ -1,1 +1,0 @@
-"""buildkit MCP server package."""

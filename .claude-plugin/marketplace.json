@@ -9,7 +9,7 @@
     {
       "name": "buildkit",
       "description": "Design low-poly 3D structures by data: principles, references, spec, iso and silhouette preview, Godot def.",
-      "version": "0.2.3",
+      "version": "0.3.0",
       "source": "./servers/buildkit",
       "category": "Creative",
       "tags": ["mcp", "3d", "low-poly", "godot"]
@@ -41,7 +41,7 @@
     {
       "name": "pixelart",
       "description": "Draw, inspect and verify pixel art by data, any size, with an upscaled preview you can actually read.",
-      "version": "0.2.3",
+      "version": "0.3.0",
       "source": "./servers/pixelart",
       "category": "Creative",
       "tags": ["mcp", "pixel-art", "sprites", "images"]
@@ -49,7 +49,7 @@
     {
       "name": "sfx",
       "description": "Synthesize sound effects (.ogg) by data, any kind, with a waveform image to check them at a glance.",
-      "version": "0.2.3",
+      "version": "0.3.0",
       "source": "./servers/sfx",
       "category": "Creative",
       "tags": ["mcp", "audio", "sound-effects", "games"]
@@ -57,7 +57,7 @@
     {
       "name": "study",
       "description": "Academic study work by data: anti-AI writing checks, grammar check through LanguageTool, editable Word and PowerPoint on the institution's template and their PDFs, APA citations, reference links checked with an archived fallback, concept maps, typeset PDFs and decks, free-image sourcing, multi-area workspaces.",
-      "version": "0.7.0",
+      "version": "0.8.0",
       "source": "./servers/study",
       "category": "Productivity",
       "tags": ["mcp", "study", "writing", "citations"]
@@ -65,7 +65,7 @@
     {
       "name": "uikit",
       "description": "Interface design measured, not argued: design tokens, the color pairs the code really uses, WCAG contrast, and a mockup checked against the design the app's code uses and packed into one self-contained file.",
-      "version": "0.5.0",
+      "version": "0.5.1",
       "source": "./servers/uikit",
       "category": "Development",
       "tags": ["mcp", "design", "contrast", "wcag", "accessibility"]

@@ -89,6 +89,25 @@ def test_binary_comes_out_of_zip_and_tar_archives(tmp_path):
     assert SETUP.binary_from(tmp_path / "tool.zip", "other") is None
 
 
+def test_toolkit_comes_from_the_study_binary(tmp_path, monkeypatch):
+    commands = []
+
+    def fake_run(command, **kwargs):
+        commands.append(command)
+        return SETUP.subprocess.CompletedProcess(command, 0, "# Study toolkit (ecosystem)\n", "")
+
+    monkeypatch.setattr(SETUP.subprocess, "run", fake_run)
+    SETUP.write_toolkit(tmp_path)
+    assert commands[0][1:] == [str(SETUP.LAUNCHER), "toolkit"]
+    assert (tmp_path / "TOOLKIT.md").read_text(encoding="utf-8") == "# Study toolkit (ecosystem)\n"
+
+    failed = SETUP.subprocess.CompletedProcess([], 1, "", "could not fetch the release\n")
+    monkeypatch.setattr(SETUP.subprocess, "run", lambda command, **kwargs: failed)
+    (tmp_path / "TOOLKIT.md").unlink()
+    SETUP.write_toolkit(tmp_path)
+    assert not (tmp_path / "TOOLKIT.md").exists()
+
+
 def test_workspace_files_keep_what_they_already_hold(tmp_path):
     (tmp_path / ".gitignore").write_text("notes/\n.env\n", encoding="utf-8")
     SETUP.update_gitignore(tmp_path)

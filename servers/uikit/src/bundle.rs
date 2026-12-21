@@ -13,7 +13,7 @@ use crate::py;
 use crate::pyos::{dirname, is_relative_to, join, normpath, realpath, relative_to, url2pathname};
 use crate::re::{Captures, Regex, captures, hit, pattern};
 use crate::svg::sprite_markup;
-use crate::url::{unquote, urljoin, urlsplit};
+use web::url::{unquote, urljoin, urlsplit};
 
 const MIME: &[(&str, &str)] = &[
     (".css", "text/css"),

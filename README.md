@@ -62,8 +62,7 @@ It's **agnostic by design** — 8×8, 16×16, 32×32, 64×64, with no idea what 
 game the art is for. Tools that produce an image return both the picture and a
 `path=` line, so whatever host you're in can show it.
 
-See [`servers/pixelart`](servers/pixelart) for the full spec and tool reference, and
-[`servers/pixelart/src/pixellib`](servers/pixelart/src/pixellib) for the underlying drawing library.
+It is written in Rust. See [`servers/pixelart`](servers/pixelart) for the full spec and tool reference.
 
 ## sfx
 
@@ -83,7 +82,8 @@ configurable (format, sample rate, channels, normalization) with sane defaults (
 ogg, 44100, mono). It prefers **ffmpeg** when available and falls back to **soundfile**, so
 it always works.
 
-See [`servers/sfx`](servers/sfx) and [`servers/sfx/src/audiolib`](servers/sfx/src/audiolib).
+It is written in Rust, with a Python part (soundfile) that decodes compressed audio and encodes it
+when ffmpeg is missing. See [`servers/sfx`](servers/sfx).
 
 ## modkit
 
@@ -226,15 +226,16 @@ and **Semantic Scholar** research servers, pinned to a version, and its options
 Gotenberg are;
 `servers/study/setup.py` installs the rest of the toolkit. The server never stores secrets.
 
-See [`servers/study`](servers/study) and [`servers/study/src/studykit`](servers/study/src/studykit).
+It is written in Rust; only ReportLab, python-docx, python-pptx and pdfium stay in a Python part the
+binary starts when a call needs them. See [`servers/study`](servers/study).
 
 ## buildkit
 
 **buildkit** is the 3D counterpart of `pixelart` — it designs **low-poly 3D structures by data**
 (buildings, houses, walls, trees, props). Same loop: gather references, follow the principles, define
-the structure by spec, **preview** it, **check** it. Free and self-contained (Pillow + NumPy, **no GPU,
-no paid services**); it doesn't sculpt detailed/organic art and doesn't do a final render — the engine
-does that.
+the structure by spec, **preview** it, **check** it. Free and self-contained (**no GPU, no paid
+services**); it doesn't sculpt detailed/organic art and doesn't do a final render — the engine does
+that.
 
 - **design_guide** carries the principles: blockout first, the silhouette readability gate, real-world
   proportion/scale, composition, limited palette, directional light, consistency.
@@ -247,7 +248,9 @@ does that.
   (`size`, `height`, `roof_height`, `wall_color`, `door`), otherwise a primitives def + a GDScript builder.
 
 It fits a procedural Godot pipeline (spec `def` → primitives), the same shape as a project's own
-`house_builder`. See [`servers/buildkit`](servers/buildkit) and [`servers/buildkit/src/formkit`](servers/buildkit/src/formkit).
+`house_builder`.
+
+It is written in Rust. See [`servers/buildkit`](servers/buildkit).
 
 ## uikit
 
@@ -306,15 +309,17 @@ It is written in Rust, like i18n, modkit and devkit. See [`servers/uikit`](serve
 custom-mcps/
 ├── .claude-plugin/  # marketplace.json (every server as a Claude Code plugin)
 ├── .github/         # rust.yml: builds the Rust servers for six targets and publishes their releases
-├── Cargo.toml       # Cargo workspace of the Rust servers
-├── servers/         # each one a server, its library in src/, and a plugin
-│   ├── pixelart/    # draw / inspect / verify pixel art — pixellib: grid, ramps, shading, outline, preview
-│   ├── sfx/         # synthesize sound effects — audiolib: oscillators, noise, envelopes, I/O
+├── Cargo.toml       # Cargo workspace of the servers and their shared crates
+├── crates/          # compat (Python's semantics in Rust), pyworker (runs a server's Python part), web (HTTP)
+├── pyproject.toml   # uv workspace of the servers' Python parts and the test suite
+├── servers/         # each one a server (its crate in src/, a Python part in worker/ if it needs one) and a plugin
+│   ├── pixelart/    # draw / inspect / verify pixel art — Rust (rmcp): grid, ramps, shading, outline, preview
+│   ├── sfx/         # synthesize sound effects — Rust (rmcp) + a Python part for soundfile (compressed audio)
 │   ├── modkit/      # inspect / validate multiloader mod workspaces — Rust (rmcp): scan, gradle.properties, loader compare
 │   ├── i18n/        # keep translation locales in sync — Rust (rmcp): parse locales, diff, completeness, placeholders
 │   ├── devkit/      # development conventions + checks — Rust (rmcp): guides, commit style, hardcoded/duplication/comment/capacity checks
-│   ├── study/       # academic study work by data — studykit: writing checks, citations, concept maps, PDFs, workspace
-│   ├── buildkit/    # design low-poly 3D structures — formkit: spec->primitives, iso/silhouette renderer, principles
+│   ├── study/       # academic study work by data — Rust (rmcp) + a Python part for ReportLab, Word, PowerPoint and pdfium
+│   ├── buildkit/    # design low-poly 3D structures — Rust (rmcp): spec->primitives, iso/silhouette renderer, principles
 │   └── uikit/       # interface design against WCAG — Rust (rmcp): theme readers, pair detection, WCAG contrast, mockup check and bundle
 ├── scripts/         # register.py (every server at user scope), pin.py (each plugin's constraints.txt)
 └── tests/           # workspace test suite (pytest)
@@ -342,26 +347,26 @@ uv run python servers/modkit/setup.py          # register the minecraft-dev MCP 
 ## Use it from Claude Code
 
 Register a server once at user scope and it's available in every session — the tools
-show up as `mcp__pixelart__*`. Run `uv sync` once first, then register with `--no-sync` so each
-launch skips re-syncing (fast, stable startup — no rebuild-on-launch stalls):
+show up as `mcp__pixelart__*`. Build its binary, then register it; launch is just the server
+process, ready in a fraction of a second:
 
 ```bash
-claude mcp add pixelart -s user -- uv run --no-sync --project /path/to/custom-mcps pixelart-mcp
+cargo build --release -p pixelart-mcp
+claude mcp add pixelart -s user -- /path/to/custom-mcps/target/release/pixelart-mcp
 ```
 
-Or run it straight from the repo, without a local checkout:
+A server with a Python part (study, sfx) also needs to know where that part lives, and `uv` on PATH
+to run it:
 
 ```bash
-claude mcp add pixelart -s user -- uvx --from "git+https://github.com/jahirxtrap/custom-mcps#subdirectory=servers/pixelart" pixelart-mcp
+claude mcp add study -s user -e PLUGIN_ROOT=/path/to/custom-mcps/servers/study -- /path/to/custom-mcps/target/release/study-mcp
 ```
 
 Or register **every** server in the workspace at once — it discovers each one under
-`servers/` and adds it at user scope. It registers the **installed venv entry point** directly
-(`.venv/Scripts/<name>-mcp`), so launch is just the server process — no `uv` resolve/sync on every
-start, which is what keeps startup fast and avoids stalls:
+`servers/` and adds its release binary at user scope, with `PLUGIN_ROOT` where it needs one:
 
 ```bash
-uv sync                              # once, so the venv entry points exist
+cargo build --release --workspace
 uv run python scripts/register.py
 ```
 
@@ -381,21 +386,22 @@ claude plugin marketplace add jahirxtrap/custom-mcps
 claude plugin install devkit@custom-mcps
 ```
 
-The plugin carries its server and runs the copy Claude Code installed, with `uv run` (it needs
-[uv](https://docs.astral.sh/uv/)), so it stays on the version you installed until you update the
-plugin. A Python server's first start installs the third-party packages its `constraints.txt` pins
-(6 to 13 s) and later ones, a new version of the plugin included, take about 2 s; a Rust server (i18n,
-modkit, devkit, uikit) downloads its binary for your system from the GitHub release on the first start of
-each version and is ready in a fraction of a second after that. Its tools show up as `mcp__plugin_devkit_devkit__*`. Use one route per server, the plugin or
-`claude mcp add`, not both. The per-server setup scripts above are still their own step.
+The plugin carries its server's launcher and runs the copy Claude Code installed, with `uv run` (it
+needs [uv](https://docs.astral.sh/uv/)), so it stays on the version you installed until you update the
+plugin. On the first start of each version it downloads the server's binary for your system from the
+GitHub release and is ready in a fraction of a second after that. A server with a Python part (study,
+sfx) runs it only for the calls that need it; the first such call installs the packages its
+`constraints.txt` pins, once. Its tools show up as `mcp__plugin_devkit_devkit__*`. Use one route per
+server, the plugin or `claude mcp add`, not both. The per-server setup scripts above are still their own
+step.
 
 ## Add a server
 
-Drop a folder under `servers/<name>/` with its own `pyproject.toml`, a
-`FastMCP` instance exposing `main()` and its library next to it in `src/`, run `uv sync` and
-`scripts/pin.py`, and register it. Give it a `.claude-plugin/plugin.json`, a
-`.mcp.json` and its entry in `.claude-plugin/marketplace.json` too (the test suite checks the three
-agree). The contributor guide lives in [CLAUDE.md](CLAUDE.md).
+Drop a folder under `servers/<name>/` with its crate (`Cargo.toml`, package `<name>-mcp`, an `rmcp`
+server in `src/`), add it to the root `Cargo.toml` and exclude it from the uv workspace, and copy
+`launch.py` from another server. Give it a `.claude-plugin/plugin.json`, a `.mcp.json` and its entry
+in `.claude-plugin/marketplace.json` too (the test suite checks the three agree). The contributor guide
+lives in [CLAUDE.md](CLAUDE.md).
 
 ## License
 

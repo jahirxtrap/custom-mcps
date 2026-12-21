@@ -20,12 +20,16 @@ INITIALIZE = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
 
 
 class RustServer:
-    def __init__(self, binary: Path):
+    def __init__(self, binary: Path, env: dict[str, str] | None = None):
         self.binary = binary
+        self.env = env
+
+    def with_env(self, **values: str) -> RustServer:
+        return RustServer(self.binary, {**(self.env or os.environ), **values})
 
     def _session(self, work):
         async def run():
-            async with Client(StdioTransport(command=str(self.binary), args=[])) as client:
+            async with Client(StdioTransport(command=str(self.binary), args=[], env=self.env)) as client:
                 return await work(client)
 
         return asyncio.run(run())
@@ -76,7 +80,11 @@ def binary(name: str) -> Path:
 
 
 def server(name: str) -> RustServer:
-    return RustServer(binary(name))
+    folder = ROOT / "servers" / name
+    if not (folder / "pyproject.toml").is_file():
+        return RustServer(binary(name))
+    env = {key: value for key, value in os.environ.items() if key != "VIRTUAL_ENV"}
+    return RustServer(binary(name), {**env, "PLUGIN_ROOT": str(folder)})
 
 
 @pytest.fixture(scope="session")

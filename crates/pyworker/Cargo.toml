@@ -1,0 +1,13 @@
+[package]
+name = "pyworker"
+version = "0.1.0"
+description = "Runs one task in a server's Python part and reads its JSON answer."
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+compat.workspace = true
+serde_json.workspace = true

@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::py;
-use crate::url::unquote;
+use web::url::unquote;
 
 const WINDOWS: bool = cfg!(windows);
 

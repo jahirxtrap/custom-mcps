@@ -5,39 +5,24 @@ import os
 import shutil
 import subprocess
 import sys
-import sysconfig
 import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CLAUDE = shutil.which("claude") or "claude"
-VENV = str(ROOT / ".venv")
-SCRIPTS = sysconfig.get_path("scripts", scheme="venv", vars={"base": VENV, "platbase": VENV})
-
-
 RELEASE = ROOT / "target" / "release"
+PLUGIN_ROOT = "PLUGIN_ROOT"
 
 
-def entry_points() -> list[str]:
-    names: list[str] = []
-    for pyproject in sorted(ROOT.glob("servers/*/pyproject.toml")):
-        data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
-        names.extend(data.get("project", {}).get("scripts", {}))
-    return names
-
-
-def rust_packages() -> list[str]:
+def rust_packages() -> list[tuple[str, Path]]:
     return [
-        tomllib.loads(cargo.read_text(encoding="utf-8"))["package"]["name"]
+        (tomllib.loads(cargo.read_text(encoding="utf-8"))["package"]["name"], cargo.parent)
         for cargo in sorted(ROOT.glob("servers/*/Cargo.toml"))
     ]
 
 
-def server_command(entry: str) -> list[str]:
-    exe = shutil.which(entry, path=SCRIPTS)
-    if exe:
-        return [exe]
-    return ["uv", "run", "--no-sync", "--project", str(ROOT), entry]
+def rust_env(folder: Path) -> dict[str, str]:
+    return {PLUGIN_ROOT: str(folder)} if (folder / "pyproject.toml").is_file() else {}
 
 
 def rust_command(package: str) -> list[str] | None:
@@ -45,14 +30,15 @@ def rust_command(package: str) -> list[str] | None:
     return [str(binary)] if binary.is_file() else None
 
 
-def register(entry: str, command: list[str] | None) -> bool:
+def register(entry: str, command: list[str] | None, env: dict[str, str]) -> bool:
     name = entry.removesuffix("-mcp")
     if command is None:
         print(f"{name}: not built; run cargo build --release -p {entry} first")
         return False
+    flags = [arg for key, value in env.items() for arg in ("-e", f"{key}={value}")]
     subprocess.run([CLAUDE, "mcp", "remove", name, "-s", "user"], capture_output=True, text=True)
     done = subprocess.run(
-        [CLAUDE, "mcp", "add", name, "-s", "user", "--", *command],
+        [CLAUDE, "mcp", "add", name, "-s", "user", *flags, "--", *command],
         capture_output=True,
         text=True,
     )
@@ -62,12 +48,11 @@ def register(entry: str, command: list[str] | None) -> bool:
 
 
 def main() -> int:
-    servers = [(entry, server_command(entry)) for entry in entry_points()]
-    servers += [(package, rust_command(package)) for package in rust_packages()]
+    servers = [(package, rust_command(package), rust_env(folder)) for package, folder in rust_packages()]
     if not servers:
         print("no servers found under servers/*")
         return 1
-    results = [register(entry, command) for entry, command in sorted(servers)]
+    results = [register(*server) for server in servers]
     print(f"\n{sum(results)}/{len(results)} server(s) registered at user scope.")
     return 0 if all(results) else 1
 
