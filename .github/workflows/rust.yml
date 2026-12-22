@@ -17,7 +17,34 @@ permissions:
   contents: read
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      checks: read
+    outputs:
+      built: ${{ steps.earlier.outputs.run }}
+    steps:
+      - name: Find an earlier run that built this commit
+        id: earlier
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          runs=$(gh api "repos/{owner}/{repo}/actions/workflows/rust.yml/runs?event=push&head_sha=$GITHUB_SHA&per_page=100" \
+            --jq "[.workflow_runs[].id | select(. < $GITHUB_RUN_ID)] | sort | .[]")
+          for run in $runs; do
+            gh run watch "$run" --interval 30 --exit-status > /dev/null || continue
+            kept=$(gh api "repos/{owner}/{repo}/actions/runs/$run/artifacts" --jq '[.artifacts[] | select(.expired | not)] | length')
+            [ "$kept" -gt 0 ] || continue
+            echo "run=$run" >> "$GITHUB_OUTPUT"
+            break
+          done
+
   build:
+    needs: plan
+    if: needs.plan.outputs.built == '' || github.ref == 'refs/heads/master'
     name: ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
     strategy:
@@ -49,25 +76,37 @@ jobs:
           target="${{ matrix.target }}"
           echo "CC_${target//-/_}=musl-gcc" >> "$GITHUB_ENV"
 
-      - name: Lint
-        if: matrix.test
-        run: |
-          cargo fmt --all --check
-          cargo clippy --locked --workspace --target ${{ matrix.target }} -- -D warnings
+      - name: Look up the Rust cache
+        id: rust
+        if: needs.plan.outputs.built
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: ${{ matrix.target }}
+          lookup-only: true
+          save-if: false
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        if: steps.rust.outputs.cache-hit != 'true'
         with:
           key: ${{ matrix.target }}
           save-if: ${{ github.ref == 'refs/heads/master' }}
 
+      - name: Lint
+        if: matrix.test && steps.rust.outputs.cache-hit != 'true'
+        run: |
+          cargo fmt --all --check
+          cargo clippy --locked --workspace --target ${{ matrix.target }} -- -D warnings
+
       - name: Test
-        if: matrix.test
+        if: matrix.test && steps.rust.outputs.cache-hit != 'true'
         run: cargo test --locked --workspace --target ${{ matrix.target }}
 
       - name: Build
+        if: steps.rust.outputs.cache-hit != 'true'
         run: cargo build --locked --release --workspace --target ${{ matrix.target }}
 
       - name: Stage binaries
+        if: needs.plan.outputs.built == ''
         run: |
           mkdir dist
           suffix=""
@@ -81,16 +120,18 @@ jobs:
           ls -la dist
 
       - uses: actions/upload-artifact@v7
+        if: needs.plan.outputs.built == ''
         with:
           name: ${{ matrix.target }}
           path: dist/*
           if-no-files-found: error
 
   release:
-    if: startsWith(github.ref, 'refs/tags/')
-    needs: build
+    if: ${{ !failure() && !cancelled() && startsWith(github.ref, 'refs/tags/') }}
+    needs: [plan, build]
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: write
     steps:
       - uses: actions/checkout@v7
@@ -99,6 +140,8 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+          run-id: ${{ needs.plan.outputs.built || github.run_id }}
+          github-token: ${{ github.token }}
 
       - name: Pick the tagged server
         run: |
