@@ -33,6 +33,7 @@ const WINDOW: usize = 8;
 const STABLE_LUMA: f64 = 6.5025;
 const STABLE_CONTRAST: f64 = 58.5225;
 const MAX_PIXELS: u64 = 120_000_000;
+const MAX_UNPACKED: usize = 512 << 20;
 const PNG_EFFORT: u8 = 2;
 const CMYK: u8 = 4;
 const JPEG_MAGIC: &[u8] = &[0xFF, 0xD8, 0xFF];
@@ -82,9 +83,15 @@ pub fn on_pool<T: Send>(work: impl FnOnce() -> T + Send) -> T {
     POOL.install(work)
 }
 
+pub fn reasonable(width: u32, height: u32) -> bool {
+    width > 0 && height > 0 && u64::from(width) * u64::from(height) <= MAX_PIXELS
+}
+
 pub fn shrink_png(data: &[u8]) -> Option<Vec<u8>> {
+    dimensions(data).filter(|(width, height)| reasonable(*width, *height))?;
     let mut options = oxipng::Options::from_preset(PNG_EFFORT);
     options.strip = oxipng::StripChunks::Safe;
+    options.max_decompressed_size = Some(MAX_UNPACKED);
     oxipng::optimize_from_memory(data, &options)
         .ok()
         .filter(|packed| packed.len() < data.len())
@@ -113,7 +120,7 @@ pub fn open(data: &[u8]) -> Option<Pixels> {
         return None;
     }
     let (width, height) = dimensions(data)?;
-    if width == 0 || height == 0 || u64::from(width) * u64::from(height) > MAX_PIXELS {
+    if !reasonable(width, height) {
         return None;
     }
     let decoded = image::load_from_memory(data).ok()?;

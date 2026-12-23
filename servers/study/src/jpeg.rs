@@ -17,6 +17,11 @@ const RESTARTS: std::ops::RangeInclusive<u8> = 0xD0..=0xD7;
 const FRAMES: std::ops::RangeInclusive<u8> = 0xC0..=0xCF;
 const PEEK: u32 = 9;
 const MAX_BLOCKS: usize = 4_000_000;
+const MAX_SCANS: usize = 100;
+const MAX_SHIFT: u8 = 13;
+const MAX_DC_BITS: u32 = 11;
+const COEFFICIENT: u16 = 2048;
+const PADDING: u32 = 16;
 const LAST: u8 = 63;
 
 type Block = [i16; 64];
@@ -97,6 +102,7 @@ struct Bits<'a> {
     at: usize,
     held: u64,
     count: u32,
+    padded: u32,
 }
 
 impl<'a> Bits<'a> {
@@ -106,7 +112,12 @@ impl<'a> Bits<'a> {
             at,
             held: 0,
             count: 0,
+            padded: 0,
         }
+    }
+
+    fn exhausted(&self) -> bool {
+        self.padded > PADDING
     }
 
     fn fill(&mut self) {
@@ -116,7 +127,10 @@ impl<'a> Bits<'a> {
                     self.at += 2;
                     0xFF
                 }
-                Some(0xFF) | None => 0,
+                Some(0xFF) | None => {
+                    self.padded = self.padded.saturating_add(1);
+                    0
+                }
                 Some(byte) => {
                     self.at += 1;
                     *byte
@@ -172,6 +186,7 @@ impl<'a> Bits<'a> {
     fn restart(&mut self) -> Option<()> {
         self.held = 0;
         self.count = 0;
+        self.padded = 0;
         while self.data.get(self.at) != Some(&0xFF) {
             self.at += 1;
             self.data.get(self.at)?;
@@ -234,8 +249,11 @@ fn frame_of(payload: &[u8]) -> Option<Frame> {
     })
 }
 
-fn scan_of(payload: &[u8], frame: &Frame) -> Option<Scan> {
+fn scan_of(payload: &[u8], frame: &Frame, progressive: bool) -> Option<Scan> {
     let count = usize::from(*payload.first()?);
+    if count == 0 || count > frame.components.len() {
+        return None;
+    }
     let mut parts = Vec::new();
     for index in 0..count {
         let entry = payload.get(1 + index * 2..3 + index * 2)?;
@@ -247,18 +265,24 @@ fn scan_of(payload: &[u8], frame: &Frame) -> Option<Scan> {
         parts.push((component, dc, ac));
     }
     let tail = payload.get(1 + count * 2..4 + count * 2)?;
-    Some(Scan {
+    let scan = Scan {
         parts,
         ss: tail[0],
         se: tail[1],
         ah: tail[2] >> 4,
         al: tail[2] & 15,
-    })
+    };
+    let band = if scan.ss == 0 {
+        scan.se == 0
+    } else {
+        count == 1 && scan.ss <= scan.se && scan.se <= LAST
+    };
+    (!progressive || (band && scan.ah <= MAX_SHIFT && scan.al <= MAX_SHIFT)).then_some(scan)
 }
 
 fn sequential(bits: &mut Bits, block: &mut Block, last: &mut i32, dc: &Lookup, ac: &Lookup) -> Option<()> {
     let size = u32::from(bits.symbol(dc)?);
-    if size > 11 {
+    if size > MAX_DC_BITS {
         return None;
     }
     *last += bits.signed(size);
@@ -313,7 +337,7 @@ fn first_ac(bits: &mut Bits, block: &mut Block, scan: &Scan, run_left: &mut i32,
 
 fn correct(bits: &mut Bits, value: &mut i16, step: i16) {
     if bits.take(1) == 1 && *value & step == 0 {
-        *value += if *value >= 0 { step } else { -step };
+        *value = value.saturating_add(if *value >= 0 { step } else { -step });
     }
 }
 
@@ -394,6 +418,9 @@ fn read_scan(
             last.fill(0);
             run_left = 0;
         }
+        if bits.exhausted() {
+            return None;
+        }
         for (index, dc, ac) in &scan.parts {
             let part = &mut frame.components[*index];
             let (h, v) = if alone { (1, 1) } else { (part.h, part.v) };
@@ -410,6 +437,9 @@ fn read_scan(
                     refine_ac(&mut bits, block, scan, &mut run_left, ac?)?;
                 } else if scan.ah == 0 {
                     let size = u32::from(bits.symbol(dc?)?);
+                    if size > MAX_DC_BITS {
+                        return None;
+                    }
                     last[*index] += bits.signed(size);
                     block[0] = i16::try_from(last[*index] << scan.al).ok()?;
                 } else if bits.take(1) == 1 {
@@ -490,17 +520,25 @@ fn decode(data: &[u8]) -> Option<Decoded> {
             }
             SOS => {
                 let target = frame.as_mut()?;
-                let scan = scan_of(payload, target)?;
+                let scan = scan_of(payload, target, progressive)?;
                 at = read_scan(data, at, target, &scan, &tables, interval, progressive)?;
                 scans += 1;
+                if scans > MAX_SCANS {
+                    return None;
+                }
             }
             DQT if scans > 0 => return None,
             marker if FRAMES.contains(&marker) => return None,
             _ => head.extend_from_slice(segment),
         }
     }
-    (scans > 0).then_some(())?;
-    Some(Decoded { head, frame: frame? })
+    let frame = frame?;
+    let legal = frame
+        .components
+        .iter()
+        .flat_map(|part| part.blocks.as_flattened())
+        .all(|value| value.unsigned_abs() < COEFFICIENT);
+    (scans > 0 && legal).then_some(Decoded { head, frame })
 }
 
 fn segment(out: &mut Vec<u8>, marker: u8, payload: &[u8]) {
@@ -711,5 +749,49 @@ mod tests {
         assert!(repack(&progressive[..progressive.len() / 2]).is_none());
         assert!(repack(b"not a photo").is_none());
         assert_eq!(channels(&progressive), Some(3));
+    }
+
+    #[test]
+    fn a_damaged_photo_never_breaks_the_reader() {
+        let source = picture(64, 48);
+        let baseline = Encoder::new(Preset::BaselineFastest).quality(85);
+        let progressive = Encoder::new(Preset::ProgressiveBalanced).quality(85);
+        let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+        let mut random = |below: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % below as u64) as usize
+        };
+        for whole in [baseline, progressive].map(|encoder| encoder.encode_rgb(&source, 64, 48).expect("encodes")) {
+            for _ in 0..6000 {
+                let mut broken = whole.clone();
+                for _ in 0..=random(4) {
+                    let at = random(broken.len());
+                    broken[at] = random(256) as u8;
+                }
+                if let Some(decoded) = decode(&broken) {
+                    let _ = encode(&decoded);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_scan_that_points_outside_the_block_is_refused() {
+        let mut data = Encoder::new(Preset::ProgressiveBalanced)
+            .quality(80)
+            .encode_rgb(&picture(64, 48), 64, 48)
+            .expect("encodes");
+        let scans: Vec<usize> = (0..data.len() - 1)
+            .filter(|at| data[*at..at + 2] == [0xFF, SOS])
+            .collect();
+        for start in scans {
+            let end_of_band = start + 6 + usize::from(data[start + 4]) * 2;
+            let kept = std::mem::replace(&mut data[end_of_band], 200);
+            assert!(decode(&data).is_none());
+            data[end_of_band] = kept;
+        }
+        assert!(decode(&data).is_some());
     }
 }

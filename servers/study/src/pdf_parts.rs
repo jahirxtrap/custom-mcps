@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use compat::path_text;
 use libdeflater::{CompressionLvl, Compressor, DecompressionError, Decompressor};
@@ -19,7 +20,11 @@ const FLATE: &[u8] = b"FlateDecode";
 const DCT: &[u8] = b"DCTDecode";
 const MODERN: &str = "1.5";
 const LEVEL: i32 = 12;
-const MAX_STREAM: usize = 1 << 30;
+const MAX_STREAM: usize = 256 << 20;
+const MAX_FORM: usize = 64 << 20;
+const MAX_DRAWING: usize = 512 << 20;
+const FORM_COST: usize = 1 << 10;
+const MAX_UNPACKED: usize = 4 << 30;
 const SHARED_PASSES: usize = 3;
 const PNG_PREDICTOR: i64 = 15;
 const SAVE_LEVEL: u32 = 9;
@@ -28,6 +33,28 @@ const SAVE_LEVEL: u32 = 9;
 pub struct Pdf {
     document: Document,
     pages: usize,
+}
+
+struct Budget {
+    spent: AtomicUsize,
+    most: usize,
+}
+
+impl Budget {
+    fn new(most: usize) -> Self {
+        Self {
+            spent: AtomicUsize::new(0),
+            most,
+        }
+    }
+
+    fn left(&self) -> usize {
+        self.most.saturating_sub(self.spent.load(Ordering::Relaxed))
+    }
+
+    fn spend(&self, size: usize) -> Option<()> {
+        (self.spent.fetch_add(size, Ordering::Relaxed) + size <= self.most).then_some(())
+    }
 }
 
 fn name<'a>(dict: &'a Dictionary, key: &[u8]) -> Option<&'a [u8]> {
@@ -57,16 +84,18 @@ fn filters(document: &Document, dict: &Dictionary) -> Vec<Vec<u8>> {
     }
 }
 
-fn inflate(data: &[u8]) -> Option<Vec<u8>> {
-    let mut size = (data.len() * 6).max(1 << 12);
+fn inflate(data: &[u8], budget: &Budget) -> Option<Vec<u8>> {
+    let most = MAX_STREAM.min(budget.left());
+    let mut size = data.len().saturating_mul(6).max(1 << 12).min(most);
     loop {
+        budget.spend(size)?;
         let mut out = vec![0; size];
         match Decompressor::new().zlib_decompress(data, &mut out) {
             Ok(written) => {
                 out.truncate(written);
                 return Some(out);
             }
-            Err(DecompressionError::InsufficientSpace) if size < MAX_STREAM => size *= 3,
+            Err(DecompressionError::InsufficientSpace) if size < most => size = size.saturating_mul(3).min(most),
             Err(_) => return None,
         }
     }
@@ -131,9 +160,14 @@ fn raster(document: &Document, stream: &Stream) -> Option<Raster> {
     {
         return None;
     }
+    let side = |key: &[u8]| u32::try_from(integer(document, dict, key)?).ok();
+    let (width, height) = (side(b"Width")?, side(b"Height")?);
+    if !photo::reasonable(width, height) {
+        return None;
+    }
     Some(Raster {
-        width: u32::try_from(integer(document, dict, b"Width")?).ok()?,
-        height: u32::try_from(integer(document, dict, b"Height")?).ok()?,
+        width,
+        height,
         channels: channels(document, dict.get(b"ColorSpace").ok()?)?,
         filters: filters(document, dict),
     })
@@ -148,14 +182,18 @@ impl Raster {
         self.filters.is_empty() || (self.filters.len() == 1 && self.filters[0] == FLATE)
     }
 
-    fn pixels(&self, stream: &Stream) -> Option<Vec<u8>> {
-        let pixels = if self.filters.is_empty() {
+    fn pixels(&self, stream: &Stream, budget: &Budget) -> Option<Vec<u8>> {
+        let expected = self.width as usize * self.height as usize * self.channels;
+        budget.spend(expected)?;
+        let mut pixels = if self.filters.is_empty() {
             stream.content.clone()
         } else {
             stream.decompressed_content_with_limit(MAX_STREAM).ok()?
         };
-        let expected = self.width as usize * self.height as usize * self.channels;
-        (pixels.len() >= expected && expected > 0).then(|| pixels[..expected].to_vec())
+        (pixels.len() >= expected).then(|| {
+            pixels.truncate(expected);
+            pixels
+        })
     }
 
     fn png(&self, pixels: &[u8]) -> Option<Vec<u8>> {
@@ -192,7 +230,7 @@ fn filtered(raster: &Raster, pixels: &[u8]) -> Option<Vec<u8>> {
     Some(body)
 }
 
-fn tighten(document: &Document, stream: &Stream) -> Option<Stream> {
+fn tighten(document: &Document, stream: &Stream, budget: &Budget) -> Option<Stream> {
     let used = filters(document, &stream.dict);
     let mut packed = stream.clone();
     if used.len() == 1 && used[0] == DCT {
@@ -208,11 +246,11 @@ fn tighten(document: &Document, stream: &Stream) -> Option<Stream> {
     let plain = if used.is_empty() {
         stream.content.clone()
     } else {
-        inflate(&stream.content)?
+        inflate(&stream.content, budget)?
     };
     let direct = deflate(&plain)?;
     let image = raster(document, stream).filter(Raster::is_raw).and_then(|raster| {
-        let body = filtered(&raster, &raster.pixels(stream)?)?;
+        let body = filtered(&raster, &raster.pixels(stream, budget)?)?;
         Some((raster, body))
     });
     if let Some((raster, body)) = image
@@ -320,9 +358,12 @@ fn place(
     content: &[u8],
     resources: Option<&Dictionary>,
     start: Matrix,
-    depth: usize,
+    (depth, budget): (usize, &Budget),
     found: &mut HashMap<ObjectId, f64>,
 ) {
+    if budget.spend(content.len().max(FORM_COST)).is_none() {
+        return;
+    }
     let Some(objects) = resources
         .and_then(|resources| entry(document, resources, b"XObject"))
         .and_then(|objects| objects.as_dict().ok())
@@ -355,7 +396,7 @@ fn place(
                     let width = now[0].hypot(now[1]) / POINTS_PER_INCH;
                     let widest = found.entry(id).or_insert(0.0);
                     *widest = widest.max(width);
-                } else if depth < DEPTH {
+                } else if depth < DEPTH && budget.left() > 0 {
                     let own = entry(document, &stream.dict, b"Matrix")
                         .and_then(|own| own.as_array().ok())
                         .and_then(|own| matrix(document, own))
@@ -363,8 +404,9 @@ fn place(
                     let inner = entry(document, &stream.dict, b"Resources")
                         .and_then(|inner| inner.as_dict().ok())
                         .or(resources);
-                    if let Ok(content) = stream.decompressed_content_with_limit(MAX_STREAM) {
-                        place(document, &content, inner, concat(&own, &now), depth + 1, found);
+                    if let Ok(content) = stream.decompressed_content_with_limit(MAX_FORM) {
+                        let next = (depth + 1, budget);
+                        place(document, &content, inner, concat(&own, &now), next, found);
                     }
                 }
             }
@@ -402,13 +444,14 @@ impl Pdf {
 
     pub fn tidy(&mut self) {
         let document = &self.document;
+        let budget = Budget::new(MAX_UNPACKED);
         let tightened: Vec<(ObjectId, Stream)> = photo::on_pool(|| {
             document
                 .objects
                 .par_iter()
                 .filter_map(|(id, object)| {
                     let stream = object.as_stream().ok()?;
-                    tighten(document, stream)
+                    tighten(document, stream, &budget)
                         .filter(|packed| packed.content.len() < stream.content.len())
                         .map(|packed| (*id, packed))
                 })
@@ -423,25 +466,29 @@ impl Pdf {
     fn shown_widths(&self) -> HashMap<ObjectId, f64> {
         let document = &self.document;
         let pages: Vec<ObjectId> = document.get_pages().into_values().collect();
+        let budget = Budget::new(MAX_DRAWING);
         let parts: Vec<HashMap<ObjectId, f64>> = photo::on_pool(|| {
             pages
                 .par_iter()
                 .map(|id| {
                     let mut found = HashMap::new();
                     if let Ok(page) = document.get_dictionary(*id) {
-                        let content = document.get_page_content(*id);
+                        let content = document.get_page_content_with_limit(*id, MAX_FORM).unwrap_or_default();
                         let resources =
                             inherited(document, page, b"Resources").and_then(|resources| resources.as_dict().ok());
                         let unit = entry(document, page, b"UserUnit").and_then(|unit| unit.as_float_f64().ok());
                         let unit = unit.unwrap_or(1.0);
                         let start = [unit, 0.0, 0.0, unit, 0.0, 0.0];
-                        place(document, &content, resources, start, 0, &mut found);
+                        place(document, &content, resources, start, (0, &budget), &mut found);
                     }
                     found
                 })
                 .collect()
         });
         let mut widest: HashMap<ObjectId, f64> = HashMap::new();
+        if budget.left() == 0 {
+            return widest;
+        }
         for (id, width) in parts.into_iter().flatten() {
             let known = widest.entry(id).or_insert(0.0);
             *known = known.max(width);
@@ -452,6 +499,7 @@ impl Pdf {
     pub fn photos(&self) -> Vec<(ObjectId, Photo)> {
         let widths = self.shown_widths();
         let document = &self.document;
+        let budget = Budget::new(MAX_UNPACKED);
         photo::on_pool(|| {
             document
                 .objects
@@ -463,7 +511,7 @@ impl Pdf {
                         let matches = jpeg::channels(&stream.content).map(usize::from) == Some(raster.channels);
                         matches.then(|| stream.content.clone())?
                     } else if raster.is_raw() {
-                        raster.png(&raster.pixels(stream)?)?
+                        raster.png(&raster.pixels(stream, &budget)?)?
                     } else {
                         return None;
                     };
@@ -523,6 +571,58 @@ mod tests {
         let plain = b"0 0 m 10 10 l S\n".repeat(500);
         let packed = deflate(&plain).expect("packs");
         assert!(packed.len() < plain.len() / 20);
-        assert_eq!(inflate(&packed), Some(plain));
+        assert_eq!(inflate(&packed, &Budget::new(1 << 20)), Some(plain));
+    }
+
+    #[test]
+    fn a_stream_that_unpacks_past_the_budget_is_left_alone() {
+        let bomb = deflate(&vec![0; 8 << 20]).expect("packs");
+        let budget = Budget::new(1 << 20);
+        assert_eq!(inflate(&bomb, &budget), None);
+        assert_eq!(budget.left(), 0);
+    }
+
+    #[test]
+    fn a_form_that_draws_itself_stops_at_the_budget() {
+        let mut document = Document::with_version("1.5");
+        let form = document.new_object_id();
+        let mut names = Dictionary::new();
+        names.set("Fm", Object::Reference(form));
+        let mut resources = Dictionary::new();
+        resources.set("XObject", names);
+        let mut dict = Dictionary::new();
+        dict.set("Subtype", Object::Name(b"Form".to_vec()));
+        dict.set("Resources", resources.clone());
+        let drawing = b"/Fm Do ".repeat(50);
+        document
+            .objects
+            .insert(form, Object::Stream(Stream::new(dict, drawing.clone())));
+        let budget = Budget::new(200 * FORM_COST);
+        let mut found = HashMap::new();
+        place(
+            &document,
+            &drawing,
+            Some(&resources),
+            IDENTITY,
+            (0, &budget),
+            &mut found,
+        );
+        assert_eq!((budget.left(), found.len()), (0, 0));
+        assert!(budget.spent.load(Ordering::Relaxed) < 300 * FORM_COST);
+    }
+
+    #[test]
+    fn an_image_of_impossible_size_is_not_read() {
+        let mut dict = Dictionary::new();
+        for (key, value) in [
+            ("Width", i64::from(u32::MAX)),
+            ("Height", i64::from(u32::MAX)),
+            ("BitsPerComponent", 8),
+        ] {
+            dict.set(key, value);
+        }
+        dict.set("Subtype", Object::Name(b"Image".to_vec()));
+        dict.set("ColorSpace", Object::Name(b"DeviceRGB".to_vec()));
+        assert!(raster(&Document::with_version("1.5"), &Stream::new(dict, vec![0; 64])).is_none());
     }
 }
