@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 use compat::path_text;
 use libdeflater::{CompressionLvl, Compressor, DecompressionError, Decompressor};
@@ -25,6 +26,8 @@ const MAX_FORM: usize = 8 << 20;
 const ROW_SLACK: usize = 4096;
 const MAX_DRAWING: usize = 512 << 20;
 const FORM_COST: usize = 1 << 10;
+const MEASURING: Duration = Duration::from_secs(30);
+const PACKING: Duration = Duration::from_secs(300);
 const MAX_UNPACKED: usize = 4 << 30;
 const SHARED_PASSES: usize = 3;
 const PNG_PREDICTOR: i64 = 15;
@@ -39,22 +42,31 @@ pub struct Pdf {
 struct Budget {
     spent: AtomicUsize,
     most: usize,
+    started: Instant,
+    time: Duration,
 }
 
 impl Budget {
-    fn new(most: usize) -> Self {
+    fn new(most: usize, time: Duration) -> Self {
         Self {
             spent: AtomicUsize::new(0),
             most,
+            started: Instant::now(),
+            time,
         }
     }
 
     fn left(&self) -> usize {
+        if self.started.elapsed() >= self.time {
+            return 0;
+        }
         self.most.saturating_sub(self.spent.load(Ordering::Relaxed))
     }
 
     fn spend(&self, size: usize) -> Option<()> {
-        (self.spent.fetch_add(size, Ordering::Relaxed) + size <= self.most).then_some(())
+        let left = self.left();
+        self.spent.fetch_add(size, Ordering::Relaxed);
+        (size <= left).then_some(())
     }
 
     fn close(&self) {
@@ -358,8 +370,30 @@ fn inherited<'a>(document: &'a Document, page: &'a Dictionary, key: &[u8]) -> Op
     None
 }
 
-fn hidden_cost(document: &Document, stream: &Stream) -> usize {
-    filters(document, &stream.dict).len().saturating_sub(1) * MAX_FORM
+fn drawing_of(document: &Document, stream: &Stream, budget: &Budget) -> Option<Vec<u8>> {
+    let layers = filters(document, &stream.dict).len();
+    budget.spend(layers.saturating_sub(1) * MAX_FORM)?;
+    if layers == 0 {
+        return (stream.content.len() <= MAX_FORM).then(|| stream.content.clone());
+    }
+    stream.decompressed_content_with_limit(MAX_FORM).ok()
+}
+
+fn page_content(document: &Document, page: ObjectId, budget: &Budget) -> Option<Vec<u8>> {
+    let mut whole = Vec::new();
+    for part in document.get_page_contents(page) {
+        let Some(stream) = document.get_object(part).ok().and_then(|part| part.as_stream().ok()) else {
+            continue;
+        };
+        let content = drawing_of(document, stream, budget)?;
+        budget.spend(content.len().max(FORM_COST))?;
+        if whole.len() + content.len() > MAX_FORM {
+            return None;
+        }
+        whole.extend_from_slice(&content);
+        whole.push(b'\n');
+    }
+    Some(whole)
 }
 
 fn place(
@@ -415,9 +449,7 @@ fn place(
                     let inner = entry(document, &stream.dict, b"Resources")
                         .and_then(|inner| inner.as_dict().ok())
                         .or(resources);
-                    let affordable = budget.spend(hidden_cost(document, stream)).is_some();
-                    let content = affordable.then(|| stream.decompressed_content_with_limit(MAX_FORM));
-                    let Some(Ok(content)) = content else {
+                    let Some(content) = drawing_of(document, stream, budget) else {
                         return budget.close();
                     };
                     place(
@@ -464,13 +496,14 @@ impl Pdf {
 
     pub fn tidy(&mut self) {
         let document = &self.document;
-        let budget = Budget::new(MAX_UNPACKED);
+        let budget = Budget::new(MAX_UNPACKED, PACKING);
         let tightened: Vec<(ObjectId, Stream)> = photo::on_pool(|| {
             document
                 .objects
                 .par_iter()
                 .filter_map(|(id, object)| {
                     let stream = object.as_stream().ok()?;
+                    budget.spend(FORM_COST)?;
                     tighten(document, stream, &budget)
                         .filter(|packed| packed.content.len() < stream.content.len())
                         .map(|packed| (*id, packed))
@@ -486,22 +519,14 @@ impl Pdf {
     fn shown_widths(&self) -> HashMap<ObjectId, f64> {
         let document = &self.document;
         let pages: Vec<ObjectId> = document.get_pages().into_values().collect();
-        let budget = Budget::new(MAX_DRAWING);
+        let budget = Budget::new(MAX_DRAWING, MEASURING);
         let parts: Vec<HashMap<ObjectId, f64>> = photo::on_pool(|| {
             pages
                 .par_iter()
                 .map(|id| {
                     let mut found = HashMap::new();
                     if let Ok(page) = document.get_dictionary(*id) {
-                        let layers: usize = document
-                            .get_page_contents(*id)
-                            .iter()
-                            .filter_map(|part| document.get_object(*part).ok()?.as_stream().ok())
-                            .map(|stream| hidden_cost(document, stream))
-                            .sum();
-                        let affordable = budget.spend(layers).is_some();
-                        let content = affordable.then(|| document.get_page_content_with_limit(*id, MAX_FORM));
-                        let Some(Ok(content)) = content else {
+                        let Some(content) = page_content(document, *id, &budget) else {
                             budget.close();
                             return found;
                         };
@@ -530,7 +555,7 @@ impl Pdf {
     pub fn photos(&self) -> Vec<(ObjectId, Photo)> {
         let widths = self.shown_widths();
         let document = &self.document;
-        let budget = Budget::new(MAX_UNPACKED);
+        let budget = Budget::new(MAX_UNPACKED, PACKING);
         photo::on_pool(|| {
             document
                 .objects
@@ -602,13 +627,13 @@ mod tests {
         let plain = b"0 0 m 10 10 l S\n".repeat(500);
         let packed = deflate(&plain).expect("packs");
         assert!(packed.len() < plain.len() / 20);
-        assert_eq!(inflate(&packed, &Budget::new(1 << 20)), Some(plain));
+        assert_eq!(inflate(&packed, &Budget::new(1 << 20, MEASURING)), Some(plain));
     }
 
     #[test]
     fn a_stream_that_unpacks_past_the_budget_is_left_alone() {
         let bomb = deflate(&vec![0; 8 << 20]).expect("packs");
-        let budget = Budget::new(1 << 20);
+        let budget = Budget::new(1 << 20, MEASURING);
         assert_eq!(inflate(&bomb, &budget), None);
         assert_eq!(budget.left(), 0);
     }
@@ -628,7 +653,7 @@ mod tests {
         document
             .objects
             .insert(form, Object::Stream(Stream::new(dict, drawing.clone())));
-        let budget = Budget::new(200 * FORM_COST);
+        let budget = Budget::new(200 * FORM_COST, MEASURING);
         let mut found = HashMap::new();
         place(
             &document,
@@ -655,7 +680,7 @@ mod tests {
         names.set("Fm", Object::Reference(form));
         let mut resources = Dictionary::new();
         resources.set("XObject", names);
-        let budget = Budget::new(MAX_DRAWING);
+        let budget = Budget::new(MAX_DRAWING, MEASURING);
         let (drawing, mut found) = (b"/Fm Do ".repeat(times), HashMap::new());
         place(
             &document,
@@ -680,6 +705,27 @@ mod tests {
     }
 
     #[test]
+    fn a_page_that_repeats_a_broken_stream_is_not_measured() {
+        let mut document = Document::with_version("1.5");
+        let mut settings = Dictionary::new();
+        settings.set("Predictor", PNG_PREDICTOR);
+        settings.set("Columns", 7);
+        let mut dict = Dictionary::new();
+        dict.set("Filter", Object::Name(FLATE.to_vec()));
+        dict.set("DecodeParms", settings);
+        let packed = deflate(&vec![9; 100_000]).expect("packs");
+        let part = document.add_object(Stream::new(dict, packed));
+        let mut page = Dictionary::new();
+        page.set("Contents", vec![Object::Reference(part); 500]);
+        let page = document.add_object(page);
+        assert_eq!(
+            page_content(&document, page, &Budget::new(MAX_DRAWING, MEASURING)),
+            None
+        );
+        assert_eq!(Budget::new(MAX_DRAWING, Duration::ZERO).spend(1), None);
+    }
+
+    #[test]
     fn an_image_unpacks_only_to_its_declared_size() {
         let raster = Raster {
             width: 10,
@@ -692,7 +738,7 @@ mod tests {
             dict.set("Filter", Object::Name(FLATE.to_vec()));
             Stream::new(dict, deflate(&vec![7; size]).expect("packs"))
         };
-        let budget = Budget::new(1 << 20);
+        let budget = Budget::new(1 << 20, MEASURING);
         assert_eq!(raster.pixels(&packed(101), &budget), Some(vec![7; 100]));
         assert_eq!(raster.pixels(&packed(4 << 20), &budget), None);
         assert_eq!(raster.pixels(&packed(99), &budget), None);
