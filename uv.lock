@@ -1957,7 +1957,7 @@ wheels = [
 
 [[package]]
 name = "study-worker"
-version = "0.12.1"
+version = "0.12.2"
 source = { editable = "servers/study" }
 dependencies = [
     { name = "pillow" },

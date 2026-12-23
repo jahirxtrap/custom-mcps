@@ -21,7 +21,8 @@ const DCT: &[u8] = b"DCTDecode";
 const MODERN: &str = "1.5";
 const LEVEL: i32 = 12;
 const MAX_STREAM: usize = 256 << 20;
-const MAX_FORM: usize = 64 << 20;
+const MAX_FORM: usize = 8 << 20;
+const ROW_SLACK: usize = 4096;
 const MAX_DRAWING: usize = 512 << 20;
 const FORM_COST: usize = 1 << 10;
 const MAX_UNPACKED: usize = 4 << 30;
@@ -54,6 +55,10 @@ impl Budget {
 
     fn spend(&self, size: usize) -> Option<()> {
         (self.spent.fetch_add(size, Ordering::Relaxed) + size <= self.most).then_some(())
+    }
+
+    fn close(&self) {
+        self.spent.fetch_max(self.most, Ordering::Relaxed);
     }
 }
 
@@ -184,12 +189,12 @@ impl Raster {
 
     fn pixels(&self, stream: &Stream, budget: &Budget) -> Option<Vec<u8>> {
         let expected = self.width as usize * self.height as usize * self.channels;
-        budget.spend(expected)?;
-        let mut pixels = if self.filters.is_empty() {
-            stream.content.clone()
-        } else {
-            stream.decompressed_content_with_limit(MAX_STREAM).ok()?
-        };
+        let most = expected + self.height as usize + ROW_SLACK;
+        budget.spend(most)?;
+        if self.filters.is_empty() {
+            return stream.content.get(..expected).map(<[u8]>::to_vec);
+        }
+        let mut pixels = stream.decompressed_content_with_limit(most).ok()?;
         (pixels.len() >= expected).then(|| {
             pixels.truncate(expected);
             pixels
@@ -396,7 +401,9 @@ fn place(
                     let width = now[0].hypot(now[1]) / POINTS_PER_INCH;
                     let widest = found.entry(id).or_insert(0.0);
                     *widest = widest.max(width);
-                } else if depth < DEPTH && budget.left() > 0 {
+                } else if budget.left() == 0 {
+                    return;
+                } else if depth < DEPTH {
                     let own = entry(document, &stream.dict, b"Matrix")
                         .and_then(|own| own.as_array().ok())
                         .and_then(|own| matrix(document, own))
@@ -404,10 +411,17 @@ fn place(
                     let inner = entry(document, &stream.dict, b"Resources")
                         .and_then(|inner| inner.as_dict().ok())
                         .or(resources);
-                    if let Ok(content) = stream.decompressed_content_with_limit(MAX_FORM) {
-                        let next = (depth + 1, budget);
-                        place(document, &content, inner, concat(&own, &now), next, found);
-                    }
+                    let Ok(content) = stream.decompressed_content_with_limit(MAX_FORM) else {
+                        return budget.close();
+                    };
+                    place(
+                        document,
+                        &content,
+                        inner,
+                        concat(&own, &now),
+                        (depth + 1, budget),
+                        found,
+                    );
                 }
             }
             _ => {}
@@ -473,7 +487,10 @@ impl Pdf {
                 .map(|id| {
                     let mut found = HashMap::new();
                     if let Ok(page) = document.get_dictionary(*id) {
-                        let content = document.get_page_content_with_limit(*id, MAX_FORM).unwrap_or_default();
+                        let Ok(content) = document.get_page_content_with_limit(*id, MAX_FORM) else {
+                            budget.close();
+                            return found;
+                        };
                         let resources =
                             inherited(document, page, b"Resources").and_then(|resources| resources.as_dict().ok());
                         let unit = entry(document, page, b"UserUnit").and_then(|unit| unit.as_float_f64().ok());
@@ -609,6 +626,53 @@ mod tests {
         );
         assert_eq!((budget.left(), found.len()), (0, 0));
         assert!(budget.spent.load(Ordering::Relaxed) < 300 * FORM_COST);
+    }
+
+    #[test]
+    fn a_form_that_does_not_unpack_ends_the_measuring() {
+        let mut document = Document::with_version("1.5");
+        let form = document.new_object_id();
+        let mut dict = Dictionary::new();
+        dict.set("Subtype", Object::Name(b"Form".to_vec()));
+        dict.set("Filter", Object::Name(FLATE.to_vec()));
+        let bomb = deflate(&vec![b' '; MAX_FORM * 2]).expect("packs");
+        document.objects.insert(form, Object::Stream(Stream::new(dict, bomb)));
+        let mut names = Dictionary::new();
+        names.set("Fm", Object::Reference(form));
+        let mut resources = Dictionary::new();
+        resources.set("XObject", names);
+        let budget = Budget::new(MAX_DRAWING);
+        let drawing = b"/Fm Do ".repeat(1000);
+        let mut found = HashMap::new();
+        place(
+            &document,
+            &drawing,
+            Some(&resources),
+            IDENTITY,
+            (0, &budget),
+            &mut found,
+        );
+        assert_eq!(budget.left(), 0);
+    }
+
+    #[test]
+    fn an_image_unpacks_only_to_its_declared_size() {
+        let raster = Raster {
+            width: 10,
+            height: 10,
+            channels: 1,
+            filters: vec![FLATE.to_vec()],
+        };
+        let packed = |size: usize| {
+            let mut dict = Dictionary::new();
+            dict.set("Filter", Object::Name(FLATE.to_vec()));
+            Stream::new(dict, deflate(&vec![7; size]).expect("packs"))
+        };
+        let budget = Budget::new(1 << 20);
+        assert_eq!(raster.pixels(&packed(101), &budget), Some(vec![7; 100]));
+        assert_eq!(raster.pixels(&packed(4 << 20), &budget), None);
+        assert_eq!(raster.pixels(&packed(99), &budget), None);
+        assert_eq!(budget.spent.load(Ordering::Relaxed), 3 * (110 + ROW_SLACK));
     }
 
     #[test]

@@ -200,7 +200,7 @@ impl<'a> Bits<'a> {
     }
 }
 
-fn frame_of(payload: &[u8]) -> Option<Frame> {
+fn frame_of(payload: &[u8], size: usize) -> Option<Frame> {
     let (precision, count) = (*payload.first()?, usize::from(*payload.get(5)?));
     let word = |at: usize| Some(usize::from(*payload.get(at)?) << 8 | usize::from(*payload.get(at + 1)?));
     let (height, width) = (word(1)?, word(3)?);
@@ -224,7 +224,8 @@ fn frame_of(payload: &[u8]) -> Option<Frame> {
     let v_max = parts.iter().map(|part| part.2).max()?;
     let (mcu_cols, mcu_rows) = (width.div_ceil(8 * h_max), height.div_ceil(8 * v_max));
     let total: usize = parts.iter().map(|part| mcu_cols * part.1 * mcu_rows * part.2).sum();
-    if total > MAX_BLOCKS {
+    let every_block_takes_a_bit = size.saturating_mul(8);
+    if total > MAX_BLOCKS.min(every_block_takes_a_bit) {
         return None;
     }
     let components = parts
@@ -516,7 +517,7 @@ fn decode(data: &[u8]) -> Option<Decoded> {
                     return None;
                 }
                 progressive = marker == PROGRESSIVE;
-                frame = Some(frame_of(payload)?);
+                frame = Some(frame_of(payload, data.len())?);
             }
             SOS => {
                 let target = frame.as_mut()?;
