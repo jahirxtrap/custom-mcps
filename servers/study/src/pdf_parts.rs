@@ -358,6 +358,10 @@ fn inherited<'a>(document: &'a Document, page: &'a Dictionary, key: &[u8]) -> Op
     None
 }
 
+fn hidden_cost(document: &Document, stream: &Stream) -> usize {
+    filters(document, &stream.dict).len().saturating_sub(1) * MAX_FORM
+}
+
 fn place(
     document: &Document,
     content: &[u8],
@@ -411,7 +415,9 @@ fn place(
                     let inner = entry(document, &stream.dict, b"Resources")
                         .and_then(|inner| inner.as_dict().ok())
                         .or(resources);
-                    let Ok(content) = stream.decompressed_content_with_limit(MAX_FORM) else {
+                    let affordable = budget.spend(hidden_cost(document, stream)).is_some();
+                    let content = affordable.then(|| stream.decompressed_content_with_limit(MAX_FORM));
+                    let Some(Ok(content)) = content else {
                         return budget.close();
                     };
                     place(
@@ -487,7 +493,15 @@ impl Pdf {
                 .map(|id| {
                     let mut found = HashMap::new();
                     if let Ok(page) = document.get_dictionary(*id) {
-                        let Ok(content) = document.get_page_content_with_limit(*id, MAX_FORM) else {
+                        let layers: usize = document
+                            .get_page_contents(*id)
+                            .iter()
+                            .filter_map(|part| document.get_object(*part).ok()?.as_stream().ok())
+                            .map(|stream| hidden_cost(document, stream))
+                            .sum();
+                        let affordable = budget.spend(layers).is_some();
+                        let content = affordable.then(|| document.get_page_content_with_limit(*id, MAX_FORM));
+                        let Some(Ok(content)) = content else {
                             budget.close();
                             return found;
                         };
@@ -628,22 +642,21 @@ mod tests {
         assert!(budget.spent.load(Ordering::Relaxed) < 300 * FORM_COST);
     }
 
-    #[test]
-    fn a_form_that_does_not_unpack_ends_the_measuring() {
+    fn left_after_drawing(filter: Object, content: Vec<u8>, times: usize) -> usize {
         let mut document = Document::with_version("1.5");
         let form = document.new_object_id();
         let mut dict = Dictionary::new();
         dict.set("Subtype", Object::Name(b"Form".to_vec()));
-        dict.set("Filter", Object::Name(FLATE.to_vec()));
-        let bomb = deflate(&vec![b' '; MAX_FORM * 2]).expect("packs");
-        document.objects.insert(form, Object::Stream(Stream::new(dict, bomb)));
+        dict.set("Filter", filter);
+        document
+            .objects
+            .insert(form, Object::Stream(Stream::new(dict, content)));
         let mut names = Dictionary::new();
         names.set("Fm", Object::Reference(form));
         let mut resources = Dictionary::new();
         resources.set("XObject", names);
         let budget = Budget::new(MAX_DRAWING);
-        let drawing = b"/Fm Do ".repeat(1000);
-        let mut found = HashMap::new();
+        let (drawing, mut found) = (b"/Fm Do ".repeat(times), HashMap::new());
         place(
             &document,
             &drawing,
@@ -652,7 +665,18 @@ mod tests {
             (0, &budget),
             &mut found,
         );
-        assert_eq!(budget.left(), 0);
+        budget.left()
+    }
+
+    #[test]
+    fn a_form_that_does_not_unpack_ends_the_measuring() {
+        let flate = || Object::Name(FLATE.to_vec());
+        let bomb = deflate(&vec![b' '; MAX_FORM * 2]).expect("packs");
+        assert_eq!(left_after_drawing(flate(), bomb, 1000), 0);
+        let layered = Object::Array(vec![flate(), flate()]);
+        let twice = deflate(&deflate(b"q Q").expect("packs")).expect("packs");
+        assert_eq!(left_after_drawing(layered, twice, 100), 0);
+        assert!(left_after_drawing(flate(), deflate(b"q Q").expect("packs"), 100) > MAX_DRAWING / 2);
     }
 
     #[test]

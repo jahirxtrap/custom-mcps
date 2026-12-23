@@ -16,7 +16,7 @@ const PROGRESSIVE: u8 = 0xC2;
 const RESTARTS: std::ops::RangeInclusive<u8> = 0xD0..=0xD7;
 const FRAMES: std::ops::RangeInclusive<u8> = 0xC0..=0xCF;
 const PEEK: u32 = 9;
-const MAX_BLOCKS: usize = 4_000_000;
+const MAX_BLOCKS: usize = 1_200_000;
 const MAX_SCANS: usize = 100;
 const MAX_SHIFT: u8 = 13;
 const MAX_DC_BITS: u32 = 11;
