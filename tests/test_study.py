@@ -3,22 +3,31 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import subprocess
 import sys
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO
 from pathlib import Path
 from threading import Thread
 
 import pytest
+from docx import Document
+from PIL import Image, ImageChops
+from pptx import Presentation
+from pptx.dml.color import RGBColor
+from pptx.enum.shapes import MSO_SHAPE_TYPE
+from pptx.util import Inches
 from reportlab.pdfgen import canvas
 
 TOOLS = [
-    "area_add", "burstiness", "check_links", "cite", "concept_map", "final_check", "grammar_check", "image_search",
-    "pdf_inspect", "reference_add", "render_document", "study_guide", "template_inspect", "to_pdf", "toolkit",
-    "workspace_init", "workspace_status", "writing_check",
+    "area_add", "burstiness", "check_links", "cite", "compress", "concept_map", "document_inspect", "final_check",
+    "grammar_check", "image_fetch", "image_search", "organizer", "reference_add", "render_document", "study_guide",
+    "template_inspect", "to_pdf", "toolkit", "workspace_init", "workspace_status", "writing_check",
 ]
 JAR = "languagetool-commandline.jar"
+PHASES = [{"label": name, "text": "A short idea"} for name in ("Assess", "Plan", "Train", "Review")]
 
 
 @pytest.fixture(scope="module")
@@ -159,9 +168,9 @@ def test_concept_map_font_draws_accents(study, tmp_path):
     assert images[0] != images[1] and images[2] != images[3]
 
 
-def test_pdf_inspect_reports_pages_fonts_and_a_sheet_of_the_chosen_pages(study, tmp_path):
+def test_document_inspect_reports_pages_fonts_and_a_sheet_of_the_chosen_pages(study, tmp_path):
     source = _pdf(tmp_path / "work.pdf", [["First page"], [], ["Third page"]])
-    result = study.result("pdf_inspect", path=str(source), pages="1,3", text=True, out_dir=str(tmp_path))
+    result = study.result("document_inspect", path=str(source), pages="1,3", text=True, out_dir=str(tmp_path))
     image, line, text = result.content
     report = json.loads(text.text)
     assert (image.type, image.mime_type) == ("image", "image/png") and line.text.endswith("pages=1, 3")
@@ -171,10 +180,10 @@ def test_pdf_inspect_reports_pages_fonts_and_a_sheet_of_the_chosen_pages(study, 
     assert [(font["name"], font["embedded"]) for font in report["fonts"]] == [("Helvetica", False)]
     assert report["fonts_not_embedded"] == 1
     assert {page: words.strip() for page, words in report["text"].items()} == {"1": "First page", "3": "Third page"}
-    quiet = study.call("pdf_inspect", path=str(source), render=False)
+    quiet = study.call("document_inspect", path=str(source), render=False)
     assert "sheet" not in quiet and "text" not in quiet and quiet["pages"] == 3
-    assert "falls outside 1-3" in study.result("pdf_inspect", path=str(source), pages="2-5").content[0].text
-    assert "is not a PDF" in study.call("pdf_inspect", path=__file__)["error"]
+    assert "falls outside 1-3" in study.result("document_inspect", path=str(source), pages="2-5").content[0].text
+    assert "is not a file" in study.call("document_inspect", path=str(tmp_path / "missing.pdf"))["error"]
 
 
 def test_study_guide_topics_aliases_and_toolkit(study):
@@ -207,11 +216,145 @@ def test_toolkit_prints_from_the_command_line(rust_binary):
     assert done.returncode == 0 and done.stdout.startswith("# Study toolkit (ecosystem)") and "## typst" in done.stdout
 
 
-def test_image_search_brief_sends_to_free_sources_first(study):
-    brief = study.call("image_search", subject="Great Wall of China", kind="photo")
-    names = {provider["name"] for provider in brief["providers"]}
-    assert {"Wikimedia Commons", "Openverse"} <= names and brief["queries"][0] == "Great Wall of China"
-    assert "explicitly" in brief["ai_generation"]["when"] and "AI" in brief["decision"]
+def test_image_tools_say_what_they_need(study, tmp_path):
+    assert "'subject'" in study.result("image_search", subject=" ").content[0].text
+    assert "no_credit" in study.result("image_search", subject="heart", license="mine").content[0].text
+    assert "image_search" in study.result("image_fetch", ids="", out_dir=str(tmp_path)).content[0].text
+
+
+def _photo(path: Path) -> Path:
+    noise = [Image.effect_noise((900, 600), 60).resize((1800, 1200)) for _ in range(3)]
+    Image.merge("RGB", noise).save(path, quality=95)
+    return path
+
+
+def _photo_deck(path: Path, photo: Path) -> Path:
+    deck = Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[5])
+    slide.shapes.title.text = "Photo"
+    slide.shapes.add_picture(str(photo), Inches(1), Inches(2), width=Inches(4))
+    deck.save(str(path))
+    return path
+
+
+def _picture(path: Path) -> Image.Image:
+    shapes = Presentation(str(path)).slides[0].shapes
+    picture = next(shape for shape in shapes if shape.shape_type == MSO_SHAPE_TYPE.PICTURE)
+    return Image.open(BytesIO(picture.image.blob)).convert("RGB")
+
+
+def test_compress_keeps_every_pixel_or_lands_under_the_limit(study, tmp_path):
+    deck = _photo_deck(tmp_path / "work.pptx", _photo(tmp_path / "photo.jpg"))
+    before = deck.read_bytes()
+    lossless = study.call("compress", path=str(deck))
+    assert lossless["result"] == "written" and lossless["path"] == str(tmp_path / "work-compressed.pptx")
+    assert Path(lossless["path"]).stat().st_size < len(before) and deck.read_bytes() == before
+    assert ImageChops.difference(_picture(deck), _picture(Path(lossless["path"]))).getbbox() is None
+
+    limit = round(len(before) / 1_000_000 / 4, 2)
+    small = study.call("compress", path=str(deck), max_mb=limit, out_dir=str(tmp_path / "small"))
+    assert small["result"] == "written" and Path(small["path"]).parent == tmp_path / "small"
+    assert Path(small["path"]).stat().st_size <= limit * 1024 * 1024 and 0 < small["quality"]["similarity_lowest"] < 1
+    assert Presentation(small["path"]).slides[0].shapes.title.text == "Photo"
+    roomy = study.call("compress", path=str(deck), max_mb=500)
+    assert roomy["result"] == "already_under_the_limit"
+    assert study.result("compress", path=str(tmp_path / "nothing.pptx")).is_error
+
+
+def test_final_check_reads_the_file_and_says_where(study, tmp_path):
+    deck = Presentation()
+    for text in ("A plain title", "It is important to note that we delve into the topic"):
+        deck.slides.add_slide(deck.slide_layouts[5]).shapes.title.text = text
+    deck.save(str(tmp_path / "work.pptx"))
+    report = study.call("final_check", path=str(tmp_path / "work.pptx"), language="en-US")
+    hits = [hit for found in report["writing"]["categories"].values() for hit in found["hits"]]
+    assert hits and {hit["where"] for hit in hits} == {"slide 2"}
+
+    document = Document()
+    document.add_heading("Methods", 1)
+    document.add_paragraph("It is important to note that we delve into the topic.")
+    document.save(str(tmp_path / "work.docx"))
+    report = study.call("final_check", path=str(tmp_path / "work.docx"), language="en-US")
+    hits = [hit for found in report["writing"]["categories"].values() for hit in found["hits"]]
+    assert hits and {hit["where"] for hit in hits} == {"section 'Methods'"}
+
+
+def test_organizer_draws_a_png_and_explains_a_wrong_spec(study, tmp_path):
+    spec = {"kind": "cycle", "center": "Better", "items": PHASES, "out": "cycle.png"}
+    image, line, report = study.result("organizer", spec=json.dumps(spec), out_dir=str(tmp_path)).content
+    assert image.mime_type == "image/png" and line.text.startswith(f"path={tmp_path / 'cycle.png'} ")
+    assert json.loads(report.text) == {"warnings": []}
+    wrong = study.result("organizer", spec=json.dumps({"kind": "spiral", "items": PHASES}))
+    assert wrong.is_error and "fishbone" in wrong.content[0].text
+
+
+def _shapes(shapes) -> list:
+    return [inner for shape in shapes
+            for inner in (_shapes(shape.shapes) if shape.shape_type == MSO_SHAPE_TYPE.GROUP else [shape])]
+
+
+def test_an_organizer_in_a_slide_is_native_editable_shapes(study, tmp_path):
+    photo = _photo(tmp_path / "photo.jpg")
+    spec = {"format": "pptx", "out": str(tmp_path / "deck.pptx"), "style": "soft", "slides": [
+        {"title": "Map", "organizer": {"kind": "map", "center": "Training", "items": PHASES}},
+        {"title": "Photo", "organizer": {"kind": "cards", "items": PHASES}, "image": str(photo), "image_side": "right"},
+        {"title": "Back", "organizer": {"kind": "sequence", "items": PHASES}, "image": str(photo),
+         "image_side": "background"},
+        {"title": "Text", "text": "Reviewed every month.", "organizer": {"kind": "cycle", "items": PHASES}}]}
+    info = study.call("render_document", spec=json.dumps(spec))
+    assert (info["slides"], info["ignored"], info["warnings"]) == (4, [], [])
+    deck = Presentation(info["path"])
+    for slide in deck.slides:
+        texts = [shape.text_frame.text for shape in _shapes(slide.shapes) if shape.has_text_frame]
+        assert all(any(phase["label"] in text for text in texts) for phase in PHASES)
+        for shape in slide.shapes:
+            assert shape.left >= 0 and shape.left + shape.width <= deck.slide_width
+            assert shape.top >= 0 and shape.top + shape.height <= deck.slide_height
+    beside = next(shape for shape in deck.slides[1].shapes if shape.shape_type == MSO_SHAPE_TYPE.PICTURE)
+    cards = [shape for shape in deck.slides[1].shapes if shape.shape_type == MSO_SHAPE_TYPE.GROUP]
+    assert all(card.left + card.width <= beside.left for card in cards) and beside.crop_left > 0
+    assert deck.slides[2].shapes[0].shape_type == MSO_SHAPE_TYPE.PICTURE
+    body = next(shape for shape in deck.slides[3].placeholders if shape.placeholder_format.idx == 1)
+    assert body.width < deck.slide_width / 3 and body.text_frame.text == "Reviewed every month."
+
+    spec["slides"] = [{"title": "Wrong", "organizer": {"kind": "map", "items": PHASES}}]
+    wrong = study.result("render_document", spec=json.dumps(spec))
+    assert wrong.is_error and "slides[0].organizer: a map needs 'center'" in wrong.content[0].text
+
+
+def test_an_organizer_takes_the_colors_of_the_template(study, tmp_path):
+    template = Presentation()
+    theme = next(rel.target_part for rel in template.slide_master.part.rels.values() if rel.reltype.endswith("/theme"))
+    theme._blob = re.sub(rb'(<a:accent1><a:srgbClr val=")\w+', rb"\g<1>0B7A75", theme.blob)
+    fill = template.slide_master.background.fill
+    fill.solid()
+    fill.fore_color.rgb = RGBColor.from_string("14213D")
+    template.save(str(tmp_path / "format.pptx"))
+    photo = _photo(tmp_path / "photo.jpg")
+    spec = {"format": "pptx", "template": str(tmp_path / "format.pptx"), "out": str(tmp_path / "deck.pptx"), "slides": [
+        {"title": "Map", "organizer": {"kind": "map", "center": "Training", "items": PHASES}},
+        {"title": "Levels", "organizer": {"kind": "pyramid", "items": PHASES}, "image": str(photo),
+         "image_side": "background"}]}
+    slides = Presentation(study.call("render_document", spec=json.dumps(spec))["path"]).slides
+    fills = {str(shape.fill.fore_color.rgb) for shape in _shapes(slides[0].shapes)
+             if shape.shape_type == MSO_SHAPE_TYPE.AUTO_SHAPE}
+    assert "0B7A75" in fills
+    assert str(slides[1].shapes[1].fill.fore_color.rgb) == "14213D"
+    words = [run for shape in _shapes(slides[1].shapes) if shape.has_text_frame
+             for paragraph in shape.text_frame.paragraphs for run in paragraph.runs if run.text == "A short idea"]
+    assert len(words) == 4 and {str(run.font.color.rgb) for run in words} == {"FFFFFF"}
+
+
+def test_an_organizer_block_is_a_figure_in_word_and_in_a_report(study, tmp_path):
+    block = {"type": "organizer", "organizer": {"kind": "steps", "items": PHASES}, "caption": "Figure 1"}
+    word = study.call("render_document", spec=json.dumps({"format": "docx", "blocks": [block]}), out_dir=str(tmp_path))
+    document = Document(word["path"])
+    assert len(document.inline_shapes) == 1 and document.paragraphs[-1].text == "Figure 1" and word["ignored"] == []
+    spec = {"format": "report", "toc": False, "blocks": [block]}
+    assert study.call("render_document", spec=json.dumps(spec), out_dir=str(tmp_path))["ignored"] == []
+    missing = {"format": "docx", "blocks": [{"type": "organizer"}]}
+    wrong = study.result("render_document", spec=json.dumps(missing), out_dir=str(tmp_path))
+    assert wrong.is_error and "blocks[0] needs an 'organizer' object" in wrong.content[0].text
 
 
 def test_render_document_builds_report_and_slides_through_the_python_part(study, tmp_path):
@@ -267,7 +410,8 @@ def test_workspace_lifecycle(study, tmp_path):
     template = (tmp_path / "templates" / "paper-apa7.typ").read_text(encoding="utf-8")
     assert "@preview/versatile-apa:" in template and "#bibliography(" in template
     claude = (tmp_path / "CLAUDE.md").read_text(encoding="utf-8")
-    assert "grammar_check" in claude and "once over the complete text" in claude
+    assert "grammar_check" in claude and "`final_check` once with the finished file" in claude
+    assert "Graphic organizers are data, not scripts" in claude and "Use `compress` only if the user asks" in claude
 
     assert study.call("area_add", path=str(tmp_path), name="World History")["area"] == "world-history"
     book = {"type": "book", "authors": ["Bloch, Marc"], "year": 1949, "title": "The Historian's Craft"}
@@ -475,11 +619,7 @@ def test_to_pdf_says_how_to_get_a_converter_when_there_is_none(study, tmp_path):
     assert already.read_bytes() == b"%PDF-1.4 original"
 
 
-@pytest.mark.parametrize("skip", [True, False])
-def test_to_pdf_posts_the_file_to_gotenberg_and_counts_the_pages(study, tmp_path, skip):
-    answer = _pdf(tmp_path / "answer.pdf", [["one"], ["two"]]).read_bytes()
-    received: dict[str, bytes] = {}
-
+def _gotenberg(answer: bytes, received: dict[str, bytes]) -> ThreadingHTTPServer:
     class Gotenberg(BaseHTTPRequestHandler):
         def do_POST(self):
             received["path"] = self.path.encode()
@@ -492,7 +632,28 @@ def test_to_pdf_posts_the_file_to_gotenberg_and_counts_the_pages(study, tmp_path
         def log_message(self, *args):
             pass
 
-    server = _serve(Gotenberg)
+    return _serve(Gotenberg)
+
+
+def test_document_inspect_looks_at_an_office_file_and_leaves_nothing_behind(study, tmp_path):
+    source = tmp_path / "essay.docx"
+    source.write_bytes(b"docx bytes")
+    server = _gotenberg(_pdf(tmp_path / "answer.pdf", [["one"], ["two"]]).read_bytes(), {})
+    before = sorted(tmp_path.iterdir())
+    try:
+        report = study.with_env(GOTENBERG_URL=_url(server)).call("document_inspect", path=str(source), render=False)
+    finally:
+        server.shutdown()
+    assert (report["path"], report["pages"], report["converted_by"]) == (str(source), 2, "gotenberg")
+    assert "fonts" not in report and sorted(tmp_path.iterdir()) == before
+    bare = study.with_env(GOTENBERG_URL="", PATH=str(tmp_path))
+    assert bare.call("document_inspect", path=str(source))["available"] is False
+
+
+@pytest.mark.parametrize("skip", [True, False])
+def test_to_pdf_posts_the_file_to_gotenberg_and_counts_the_pages(study, tmp_path, skip):
+    received: dict[str, bytes] = {}
+    server = _gotenberg(_pdf(tmp_path / "answer.pdf", [["one"], ["two"]]).read_bytes(), received)
     source = tmp_path / "essay.docx"
     source.write_bytes(b"docx bytes")
     try:

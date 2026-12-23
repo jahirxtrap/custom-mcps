@@ -314,42 +314,63 @@ pub struct Inspected {
     pub sheet: Option<(Vec<u8>, String)>,
 }
 
-pub fn pdf_inspect(path: &str, pages: &str, text: bool, render: bool, out_dir: &str) -> Result<Inspected, String> {
+fn refused(report: Value) -> Inspected {
+    Inspected { report, sheet: None }
+}
+
+pub fn document_inspect(path: &str, pages: &str, text: bool, render: bool, out_dir: &str) -> Result<Inspected, String> {
     let source = PathBuf::from(path);
-    let refused = |message: String| {
-        Ok(Inspected {
-            report: json!({"error": message}),
-            sheet: None,
-        })
-    };
     if !source.is_file() {
-        return refused(format!("{} is not a file", compat::py_path(path)));
+        return Ok(refused(
+            json!({"error": format!("{} is not a file", compat::py_path(path))}),
+        ));
     }
-    if !compat::suffix(&compat::file_name(&source)).eq_ignore_ascii_case(PDF_SUFFIX) {
-        return refused(format!("{} is not a PDF", path_text(&source)));
+    if compat::suffix(&compat::file_name(&source)).eq_ignore_ascii_case(PDF_SUFFIX) {
+        return inspect(&source, pages, text, render, out_dir);
     }
+    let folder = env::temp_dir().join(format!("inspect-{}", &compat::uuid_hex()[..8]));
+    let converted = to_pdf(path, &path_text(&folder), false);
+    let outcome = converted.and_then(|made| {
+        let Some(copy) = made["path"].as_str().map(PathBuf::from) else {
+            return Ok(refused(made));
+        };
+        let mut inspected = inspect(&copy, pages, text, render, out_dir)?;
+        if let Some(report) = inspected.report.as_object_mut() {
+            for own in ["metadata", "fonts", "fonts_not_embedded"] {
+                report.shift_remove(own);
+            }
+            report.insert("path".into(), json!(path_text(&source)));
+            report.insert("converted_by".into(), made["converter"].clone());
+        }
+        Ok(inspected)
+    });
+    fs::remove_dir_all(&folder).ok();
+    outcome
+}
+
+fn inspect(source: &Path, pages: &str, text: bool, render: bool, out_dir: &str) -> Result<Inspected, String> {
     let target = if render {
-        let prefix = format!("{}-pages", compat::stem(&compat::file_name(&source)));
+        let prefix = format!("{}-pages", compat::stem(&compat::file_name(source)));
         Some(compat::scratch(&prefix, "png", out_dir)?)
     } else {
         None
     };
     let found = pyworker::run(
         WORKER,
-        "pdf_inspect",
+        "document_inspect",
         json!({
-            "path": path_text(&source),
+            "path": path_text(source),
             "pages": pages,
             "text": text,
             "target": target.as_deref().map(path_text),
         }),
     )?;
-    let fonts = fonts(&source);
+    let fonts = fonts(source);
     let not_embedded = fonts
         .as_array()
         .map(|fonts| fonts.iter().filter(|font| font["embedded"] == false).count());
     let mut report = json!({
-        "path": path_text(&source),
+        "path": path_text(source),
         "pages": found["pages"],
         "page_sizes": page_sizes(found["sizes"].as_array().map_or(&[], Vec::as_slice)),
         "blank_pages": ranges(&numbers(&found["blank"])),

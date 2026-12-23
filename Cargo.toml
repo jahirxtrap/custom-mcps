@@ -13,12 +13,17 @@ base64 = "0.23"
 compat = { path = "crates/compat" }
 entities = "1.0"
 fancy-regex = "0.21"
+fast_image_resize = "6.2"
 hayagriva = { git = "https://github.com/typst/hayagriva", rev = "bcf5ffe14261bc79ddd39260884e82004553632a", default-features = false, features = ["archive"] }
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "pnm", "tga", "tiff", "webp"] }
 indexmap = { version = "2.15", features = ["serde"] }
+libdeflater = "1.25"
 lopdf = { version = "0.48", default-features = false }
+mozjpeg-rs = { version = "=0.10.0", default-features = false }
+oxipng = { version = "10.2", default-features = false, features = ["parallel"] }
 png = "0.18"
 pyworker = { path = "crates/pyworker" }
+rayon = "1.12"
 ruff_python_ast = "0.0.25"
 ruff_python_parser = "0.0.25"
 ruff_text_size = "0.0.25"
@@ -34,6 +39,7 @@ tokio = { version = "1.55", features = ["io-std", "macros", "rt"] }
 unicode-normalization = "0.1.26"
 ureq = { version = "3.6", default-features = false, features = ["rustls"] }
 web = { path = "crates/web" }
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [profile.release]
 codegen-units = 1

@@ -11,6 +11,7 @@ from pptx import Presentation
 from pptx.util import Emu
 
 from .deck import layouts_of
+from .look import full_picture
 from .word import BLOCK_STYLES, TEXT_LIMIT, header_roots, texts_by_paragraph
 
 _TEXT_BOX = qn("w:txbxContent")
@@ -93,7 +94,8 @@ def _inspect_pptx(path: Path) -> dict[str, Any]:
         texts = [shape.text_frame.text.strip() for shape in slide.shapes if shape.has_text_frame]
         title = slide.shapes.title.text if slide.shapes.title is not None else ""
         layout = slide.slide_layout.name
-        slides.append({"index": index, "layout": layout, "title": title, "texts": [text for text in texts if text]})
+        found = {"index": index, "layout": layout, "title": title, "texts": [text for text in texts if text]}
+        slides.append({**found, "full_picture": True} if full_picture(slide, presentation) else found)
     return {
         "kind": "pptx",
         "slide_cm": [_cm(presentation.slide_width), _cm(presentation.slide_height)],

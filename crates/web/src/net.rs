@@ -249,12 +249,17 @@ impl Failure {
 }
 
 pub fn open(url: &str, timeout: Duration, accept: &str) -> Result<Opened, Failure> {
+    open_as(USER_AGENT, url, timeout, accept)
+}
+
+pub fn open_as(agent: &str, url: &str, timeout: Duration, accept: &str) -> Result<Opened, Failure> {
     let mut current = quote(url, SAFE);
     let mut visited: HashMap<String, usize> = HashMap::new();
     loop {
         let response = VETTED
             .get(&current)
             .header("Accept", accept)
+            .header("User-Agent", agent)
             .config()
             .timeout_connect(Some(timeout))
             .timeout_per_read(Some(timeout))

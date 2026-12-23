@@ -114,7 +114,8 @@ const TOOLKIT: &[(&str, &[Item])] = &[
             Item {
                 name: "PowerPoint on a template (render_document format='pptx' + template_inspect)",
                 what: "editable .pptx on the layouts and master of the institution's template: title, bullets \
-                with levels, image, table and notes per slide; already installed",
+                with levels, photo beside or behind, table, graphic organizer in native shapes and notes per \
+                slide; already installed",
                 install: "bundled (python-pptx, a studykit dependency); nothing to install",
                 get_key: "",
                 configure: "keep the institution's .pptx in templates/, run template_inspect to see its layout \
@@ -203,7 +204,8 @@ const TOOLKIT: &[(&str, &[Item])] = &[
                 https://github.com/1jehuang/mermaid-rs-renderer/releases",
                 get_key: "",
                 configure: "mmdr -i diagram.mmd -o diagram.png -e png -t neutral (the neutral theme keeps it \
-                sober); for a mind or concept map use the concept_map tool, whose palette follows the rules",
+                sober); a map, cycle, timeline, fishbone or any other study organizer comes from the organizer \
+                tool, or from render_document inside a Word or PowerPoint file",
             },
             Item {
                 name: "resvg",
@@ -252,18 +254,13 @@ const TOOLKIT: &[(&str, &[Item])] = &[
         "images",
         &[
             Item {
-                name: "Wikimedia Commons",
-                what: "search free public-domain and Creative Commons images (no key, no install)",
-                install: "search https://commons.wikimedia.org/w/index.php?search=<q>&title=Special:MediaSearch&type=image",
+                name: "Wikimedia Commons and Openverse (image_search and image_fetch tools)",
+                what: "free public-domain and Creative Commons images: a numbered sheet to choose from, and the \
+                download with its credit; already installed",
+                install: "bundled; no key",
                 get_key: "",
-                configure: "check the license (PD/CC0 free; CC BY/BY-SA need credit) and take the full-resolution file",
-            },
-            Item {
-                name: "Openverse",
-                what: "aggregated CC and public-domain image search (no key)",
-                install: "search https://openverse.org/search?q=<q>  (API https://api.openverse.org/v1/images/?q=<q>)",
-                get_key: "",
-                configure: "",
+                configure: "license='no_credit' keeps public domain and CC0; CC BY and BY-SA need the credit line in \
+                the document",
             },
             Item {
                 name: "Google Images (reusable)",

@@ -26,7 +26,7 @@ standalone server any MCP client can register.
 | **modkit** | Inspect and validate multiloader mod workspaces (read-only). Domain-specific. |
 | **i18n** | Keep translation locales in sync, complete and consistent (read-only). |
 | **devkit** | Your development conventions plus checks (commits, hardcoded tokens, DRY, comments, hard capacities), and a notice when an edit adds comments. |
-| **study** | Academic study work by data: anti-AI writing checks, grammar check through LanguageTool, editable Word and PowerPoint on the institution's template and their PDFs, APA citations, concept maps, typeset PDFs and decks, free-image sourcing, multi-area workspaces. |
+| **study** | Academic study work by data: anti-AI writing checks, grammar check through LanguageTool, editable Word and PowerPoint on the institution's template and their PDFs, graphic organizers as native shapes, files made smaller for an upload limit, APA citations, typeset PDFs and decks, free images searched and credited, multi-area workspaces. |
 | **buildkit** | Design low-poly 3D structures by data: principles, references, spec, iso/silhouette preview, Godot def. |
 | **uikit** | Interface design measured against WCAG: tokens, the color pairs the code really uses, contrast, a mockup checked against the app's own design and packed into one file. |
 
@@ -209,8 +209,10 @@ tells you exactly what to install.
   languages) over the finished text and returns every finding with its line, message, replacements
   and category. It judges nothing: names and technical terms flagged as spelling stay the author's
   call. The three checks run once over the whole text, never paragraph by paragraph.
-- **concept_map** renders a graphic organizer from a JSON spec, following the anti-AI visual rules
-  (the title is the topic, two to four colors, no template signatures).
+- **organizer** draws a graphic organizer from its content: 21 kinds (maps, trees, fishbone,
+  sequences, cycles, timelines, comparisons, Venn, pyramids, figures...) in three styles, with the
+  text measured so it never leaves its box. In a PowerPoint it becomes native, editable shapes in the
+  template's own colors; in Word, a figure. **concept_map** draws the plain concept map.
 - **cite** formats APA 7 references and BibTeX from fields, or resolves a DOI to BibTeX.
 - **check_links** opens every URL of a reference list, a `.bib` or a work folder before delivery and
   reports the ones that do not answer, with their status, where they appear and the latest Internet
@@ -224,13 +226,17 @@ tells you exactly what to install.
   TeX, no browser, no Office — it all ships with the server. **template_inspect** reads a
   template first and says what to replace and which layouts exist. **to_pdf** turns the Word or
   PowerPoint deliverable into its PDF through a Gotenberg server or a local LibreOffice, dropping
-  the blank pages a section inserts unless asked to keep them. **pdf_inspect** checks a finished PDF
-  before it is delivered: pages, sizes in mm, blank pages, metadata, every font and whether it is
-  embedded, a page's text, and one image of the chosen pages to see how they look. **final_check**
-  runs the three text checks in one call over the finished text.
-- **image_search** briefs where to source a real image from free, openly licensed providers
-  (Wikimedia Commons, Openverse, Google reusable, Flickr) with a licensing checklist, and generates
-  with AI only when you explicitly ask.
+  the blank pages a section inserts unless asked to keep them. **document_inspect** checks a finished
+  PDF, PowerPoint or Word file before it is delivered: pages, sizes in mm, blank pages, metadata,
+  every font and whether it is embedded, a page's text, and one image of the chosen pages to see how
+  they look. **final_check** runs the three text checks in one call over the finished file and says
+  the slide, section or page of each finding.
+- **compress** makes a PowerPoint, Word, PDF or image smaller in a copy, without touching the
+  original: every pixel kept by default, or just under an upload limit, lowering each photo only as
+  much as needed and saying by how much.
+- **image_search** looks for real images in Wikimedia Commons and Openverse, only those whose license
+  allows reuse, and shows them in one numbered sheet; **image_fetch** downloads the chosen ones with
+  their credit line. AI generation is only for when you explicitly ask.
 - **study_guide** carries the writing, citation, structure, visual, images, slides, documents and
   assignment conventions: how to read a brief that arrives as a photo and confirm it, and the rule
   to **ask what the institution expects** before building (Word on its template, pandoc for prose

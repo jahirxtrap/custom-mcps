@@ -1,14 +1,25 @@
 mod assets;
 mod cite;
+mod compress;
+mod document;
+mod draw;
 mod grammar;
 mod guide;
 mod images;
+mod jpeg;
 mod links;
 mod maps;
 mod markdown;
 mod normalize;
+mod office;
+mod organizer;
+mod organizer_kinds;
+mod organizer_png;
 mod pdf;
+mod pdf_parts;
+mod photo;
 mod re;
+mod reading;
 mod review;
 mod text;
 mod workspace;
@@ -16,17 +27,21 @@ mod workspace;
 use std::env;
 use std::error::Error;
 use std::fs;
+use std::io;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use compat::{path_text, py_str, py_strip, reply};
+use compat::{path_text, py_strip, reply};
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{CallToolResult, ContentBlock};
 use rmcp::schemars::JsonSchema;
 use rmcp::transport::stdio;
 use rmcp::{ServerHandler, ServiceExt, tool, tool_handler, tool_router};
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
+
+use crate::images::Wanted;
+use crate::maps::Rendered;
 
 pub const WORKER: &str = "studyworker";
 
@@ -40,6 +55,16 @@ struct TextArgs {
 #[schemars(crate = "rmcp::schemars")]
 struct LanguageArgs {
     text: String,
+    language: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+struct FinalArgs {
+    #[serde(default)]
+    text: String,
+    #[serde(default)]
+    path: String,
     language: String,
 }
 
@@ -68,6 +93,18 @@ struct ToPdfArgs {
 
 #[derive(Deserialize, JsonSchema)]
 #[schemars(crate = "rmcp::schemars")]
+struct CompressArgs {
+    path: String,
+    #[serde(default)]
+    max_mb: f64,
+    #[serde(default)]
+    quality: String,
+    #[serde(default)]
+    out_dir: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
 struct InspectArgs {
     path: String,
     #[serde(default)]
@@ -86,6 +123,25 @@ struct ImageArgs {
     subject: String,
     #[serde(default)]
     kind: String,
+    #[serde(default)]
+    license: String,
+    #[serde(default)]
+    orientation: String,
+    #[serde(default)]
+    min_width: u32,
+    #[serde(default)]
+    count: usize,
+    #[serde(default)]
+    out_dir: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+struct FetchArgs {
+    ids: String,
+    out_dir: String,
+    #[serde(default)]
+    max_px: u32,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -151,59 +207,44 @@ fn text_result(text: String) -> CallToolResult {
     CallToolResult::success(vec![ContentBlock::text(text)])
 }
 
+fn picture((data, line): (Vec<u8>, String), mime: &str) -> Vec<ContentBlock> {
+    vec![
+        ContentBlock::image(STANDARD.encode(data), mime),
+        ContentBlock::text(line),
+    ]
+}
+
+fn saved(image: Rendered, data: &Map<String, Value>, prefix: &str, out_dir: &str) -> Result<Vec<ContentBlock>, String> {
+    let target = compat::out_or_scratch(data, prefix, "png", out_dir)?;
+    let shown = path_text(&target);
+    fs::write(&target, &image.png).map_err(|error| format!("{shown}: {error}"))?;
+    let line = format!("path={shown} mime=image/png size={}x{}", image.width, image.height);
+    Ok(picture((image.png, line), "image/png"))
+}
+
 fn concept_map(spec: &str, out_dir: &str) -> Result<CallToolResult, String> {
     let data = compat::json_dict(spec)?;
     let image = maps::render_concept_map(&data)?;
-    let target = compat::out_or_scratch(&data, "conceptmap", "png", out_dir)?;
-    fs::write(&target, &image.png).map_err(|error| format!("{}: {error}", path_text(&target)))?;
-    let line = format!(
-        "path={} mime=image/png size={}x{}",
-        path_text(&target),
-        image.width,
-        image.height
-    );
-    Ok(CallToolResult::success(vec![
-        ContentBlock::image(STANDARD.encode(&image.png), "image/png"),
-        ContentBlock::text(line),
-    ]))
+    Ok(CallToolResult::success(saved(image, &data, "conceptmap", out_dir)?))
 }
 
-fn pdf_inspect(args: &InspectArgs) -> Result<CallToolResult, String> {
-    let inspected = pdf::pdf_inspect(&args.path, &args.pages, args.text, args.render, &args.out_dir)?;
-    let mut content = Vec::new();
-    if let Some((png, line)) = inspected.sheet {
-        content.push(ContentBlock::image(STANDARD.encode(png), "image/png"));
-        content.push(ContentBlock::text(line));
-    }
-    content.push(ContentBlock::text(inspected.report.to_string()));
+fn organizer(spec: &str, out_dir: &str) -> Result<CallToolResult, String> {
+    let data = compat::json_dict(spec)?;
+    let (image, warnings) = organizer_png::draw(&data, &Map::new())?;
+    let mut content = saved(image, &data, "organizer", out_dir)?;
+    content.push(ContentBlock::text(json!({"warnings": warnings}).to_string()));
     Ok(CallToolResult::success(content))
 }
 
-fn document_suffix(format: &str) -> &'static str {
-    match format {
-        "docx" => "docx",
-        "pptx" => "pptx",
-        _ => "pdf",
-    }
+fn with_image(image: Option<(Vec<u8>, String)>, mime: &str, report: &Value) -> CallToolResult {
+    let mut content = image.map(|image| picture(image, mime)).unwrap_or_default();
+    content.push(ContentBlock::text(report.to_string()));
+    CallToolResult::success(content)
 }
 
-fn render_document(spec: &str, out_dir: &str) -> Result<Value, String> {
-    let data = compat::json_dict(spec)?;
-    let format = py_str(data.get("format").unwrap_or(&json!("report"))).to_lowercase();
-    let suffix = document_suffix(&format);
-    let target = compat::out_or_scratch(&data, &format, suffix, out_dir)?;
-    let written = compat::suffix(&compat::file_name(&target)).to_lowercase();
-    if written != format!(".{suffix}") {
-        return Err(format!(
-            "out must end in .{suffix} for format '{format}': {}",
-            path_text(&target)
-        ));
-    }
-    pyworker::run(
-        WORKER,
-        "render_document",
-        json!({"spec": data, "target": path_text(&target)}),
-    )
+fn document_inspect(args: &InspectArgs) -> Result<CallToolResult, String> {
+    let inspected = pdf::document_inspect(&args.path, &args.pages, args.text, args.render, &args.out_dir)?;
+    Ok(with_image(inspected.sheet, "image/png", &inspected.report))
 }
 
 fn cite(fields: &str, doi: &str, language: &str) -> Result<Value, String> {
@@ -275,13 +316,15 @@ impl Study {
     }
 
     #[tool(
-        description = "Run writing_check, burstiness and grammar_check together, once over the finished text, and\n\
-        return one report: a summary line plus the three results. 'language' is LanguageTool's code\n\
-        ('es', 'en-US', 'pt-BR'...). Use it instead of three separate calls before delivering; names\n\
+        description = "Run writing_check, burstiness and grammar_check together, once over the finished work, and\n\
+        return one report: a summary line plus the three results. Give the deliverable itself in 'path'\n\
+        (.pptx, .docx, .odt, .odp, .pdf, Markdown or text): it is read here, and each finding says where it\n\
+        is (slide 4, section 'Methods', page 2); or pass the words in 'text'. 'language' is LanguageTool's\n\
+        code ('es', 'en-US', 'pt-BR'...). Use it instead of three separate calls before delivering; names\n\
         and technical terms flagged as spelling are the author's call."
     )]
-    fn final_check(&self, Parameters(args): Parameters<LanguageArgs>) -> CallToolResult {
-        reply(review::final_check(&args.text, &args.language))
+    fn final_check(&self, Parameters(args): Parameters<FinalArgs>) -> CallToolResult {
+        reply(review::final_check(&args.text, &args.path, &args.language))
     }
 
     #[tool(
@@ -299,7 +342,8 @@ impl Study {
         description = "Read a .docx or .pptx an institution hands out and report what a render_document spec can use.\n\
         Word: sections and margins, paragraph and table styles, and the texts of body, headers, footers\n\
         and text boxes (the cover texts go in 'replace', sample paragraphs in 'remove'). PowerPoint: slide\n\
-        size, every layout with its name and placeholders, and the sample slides. It changes nothing."
+        size, every layout with its name and placeholders, and the sample slides, with full_picture on\n\
+        those that carry the design as a picture. It changes nothing."
     )]
     fn template_inspect(&self, Parameters(args): Parameters<PathArgs>) -> CallToolResult {
         reply(pyworker::run(WORKER, "template_inspect", json!({"path": args.path})))
@@ -317,16 +361,37 @@ impl Study {
     }
 
     #[tool(
-        description = "Check a finished PDF before delivering it, in one call instead of pdfinfo, pdffonts, pdftotext\n\
-        and pdftoppm: page count, page sizes in mm with the paper they match (A4, Letter...) and orientation,\n\
-        blank pages, metadata (title, author, producer), every font with whether it is embedded, and with\n\
-        render (default true) one sheet image of the pages laid out in a grid with their numbers, up to 12\n\
-        per call, written to out_dir or the temp folder. 'pages' picks them ('1-3,7'; all by default): one\n\
-        page renders large enough to read, many render as thumbnails to check layout. text=true adds each\n\
-        chosen page's text, read by pdfium."
+        description = "See and check a finished PDF, PowerPoint, Word or other office file in one call, before\n\
+        delivering it. An office file is converted on the way (the converter to_pdf uses) and nothing is left\n\
+        behind. It answers the page or slide count, sizes in mm with the paper they match (A4, Letter...)\n\
+        and orientation, blank pages, for a PDF also its metadata and every font with whether it is\n\
+        embedded, and with render (default true) one sheet image of the pages laid out in a grid with their\n\
+        numbers, up to 12 per call, written to out_dir or the temp folder. 'pages' picks them ('1-3,7'; all\n\
+        by default): one page renders large enough to read, many render as thumbnails to check layout.\n\
+        text=true adds each chosen page's text."
     )]
-    fn pdf_inspect(&self, Parameters(args): Parameters<InspectArgs>) -> CallToolResult {
-        pdf_inspect(&args).unwrap_or_else(compat::failed)
+    fn document_inspect(&self, Parameters(args): Parameters<InspectArgs>) -> CallToolResult {
+        document_inspect(&args).unwrap_or_else(compat::failed)
+    }
+
+    #[tool(
+        description = "Make a PowerPoint, Word, Excel, OpenDocument, PDF, JPEG or PNG file smaller. The original is\n\
+        never touched: the result is a copy next to it (or in out_dir) ending in -compressed. By default nothing\n\
+        is lost: every photo keeps its exact pixels, and the answer says how much smaller it would get with\n\
+        quality='screen', which scales photos to the size they are shown and lowers what the eye does not see.\n\
+        With max_mb (an upload limit, such as 5) it stays lossless if that fits and otherwise lowers each photo\n\
+        only as much as needed, landing just under the limit. 'quality' in the answer tells what changed:\n\
+        similarity 1 is identical, above 0.95 is hard to notice, under 0.9 look at the result with document_inspect.\n\
+        A signed or protected file is refused, and a result that is not smaller is not written. Deliver the\n\
+        original unless the user asked for a smaller file or there is a limit."
+    )]
+    fn compress(&self, Parameters(args): Parameters<CompressArgs>) -> CallToolResult {
+        reply(compress::compress(
+            &args.path,
+            args.max_mb,
+            &args.quality,
+            &args.out_dir,
+        ))
     }
 
     #[tool(description = toolkit_description())]
@@ -335,14 +400,38 @@ impl Study {
     }
 
     #[tool(
-        description = "Build a brief for sourcing a real image of `subject` from free, openly licensed providers\n\
-        (Wikimedia Commons, Openverse, Google reusable, Flickr Commons): ready search/API URLs, a\n\
-        licensing and attribution checklist, and the rule to generate with AI only when the user\n\
-        explicitly asks. kind = photo/diagram/illustration/map/portrait/logo. It does NOT fetch images:\n\
-        run the URLs with your own web search/fetch. For AI generation, see study_guide('images')."
+        description = "Find real, free images of `subject` in Wikimedia Commons and Openverse, only those whose license\n\
+        allows reuse, and see them: it returns one numbered sheet of thumbnails and, for each, its id, title,\n\
+        author, license, size and page. Search with a few concrete words; English finds the most. kind =\n\
+        photo (default) or diagram/illustration/map/logo, which also brings drawings. license='no_credit'\n\
+        keeps only public domain and CC0; orientation = landscape/portrait/square; min_width defaults to\n\
+        1200 px, count to 12 (24 at most). Look at the sheet, pick, and download with image_fetch. AI\n\
+        generation is only for when the user asks for it: see study_guide('images')."
     )]
     fn image_search(&self, Parameters(args): Parameters<ImageArgs>) -> CallToolResult {
-        reply(Ok(images::image_search(&args.subject, &args.kind)))
+        let found = images::image_search(&Wanted {
+            subject: &args.subject,
+            kind: &args.kind,
+            license: &args.license,
+            orientation: &args.orientation,
+            min_width: args.min_width,
+            count: args.count,
+            out_dir: &args.out_dir,
+        });
+        found.map_or_else(compat::failed, |found| {
+            with_image(found.sheet, "image/jpeg", &found.report)
+        })
+    }
+
+    #[tool(
+        description = "Download images found with image_search into out_dir (the work's folder, or the area's\n\
+        library/images when several works use them). 'ids' is a comma-separated list such as\n\
+        'commons:123, openverse:abc'. Each one comes at most max_px wide (1920 by default, enough to fill a\n\
+        slide) and with its credit line, which is also added to credits.md in that folder; where\n\
+        credit_needed is true the credit goes in the document."
+    )]
+    fn image_fetch(&self, Parameters(args): Parameters<FetchArgs>) -> CallToolResult {
+        reply(images::image_fetch(&args.ids, &args.out_dir, args.max_px))
     }
 
     #[tool(
@@ -356,24 +445,42 @@ impl Study {
     }
 
     #[tool(
+        description = "Draw a graphic organizer by data and return the image plus a 'path=' line. Text is measured,\n\
+        so it never leaves its box; 'warnings' says what does not fit. Spec: {kind, items:[str | {label, text?,\n\
+        items?, color?}], center?, note?, numbers?, style?, palette?, width?, height? (inches), out?}. kind =\n\
+        map, radial, tree, bracket (synoptic table), fishbone, cause_effect (inputs, center, outputs),\n\
+        sequence, steps, timeline, cycle, cards, honeycomb, pyramid, funnel, target, venn (2-3 items and\n\
+        common), versus (2), balance (2 and tilt left/right), quadrants (4 and axes {x, y}), temple (center is\n\
+        the roof, items the pillars, base), figures (label is the number). style = solid (default), soft,\n\
+        outline. For a PowerPoint or Word file do not draw it here: give the same object to render_document\n\
+        (slides[].organizer, or an organizer block), where PowerPoint gets native shapes that stay editable.\n\
+        Change kind and style from one work to the next: see study_guide('visual')."
+    )]
+    fn organizer(&self, Parameters(args): Parameters<SpecArgs>) -> CallToolResult {
+        organizer(&args.spec, &args.out_dir).unwrap_or_else(compat::failed)
+    }
+
+    #[tool(
         description = "Build a document or deck from a JSON spec. ASK the user what the institution expects before\n\
         building (see study_guide('documents') and study_guide('slides')). format='docx' writes editable\n\
         Word on the institution's template: {template?, replace:{text:text}, remove:[texts], font?,\n\
-        margins_cm?, toc?, blocks:[{type:heading|text|quote|list|table|image|references|pagebreak}]};\n\
-        the template keeps its cover, logos, headers and styles and the content follows them. format=\n\
-        'pptx' writes editable PowerPoint on a template's layouts: {template?, keep_slides?, replace?,\n\
-        slides:[{layout:<name from template_inspect>|cover|bullets|two|image|table|closing, title,\n\
-        subtitle?, items?, text?, image?, table?, notes?}]}. format='report' and 'slides' are the\n\
-        ReportLab PDFs: report {abstract?, toc?, watermark?, palette?, font:'serif'|'sans', blocks:[...\n\
-        chart|columns]} with navigable outline and 'page / total'; slides {slides:[{layout:cover|bullets|\n\
-        table|chart|closing}]} at 16:9 with progress bar and 'reveal' builds. A table is\n\
-        table:{header, rows} (or header and rows loose) in every format; layout aliases follow the\n\
-        layout's type, whatever its language. The file takes the format's extension (docx, pptx, pdf)\n\
-        and the answer's 'ignored' names keys no block or slide uses. Run template_inspect on a\n\
-        template first."
+        margins_cm?, toc?, blocks:[{type:heading|text|quote|list|table|image|organizer|references|\n\
+        pagebreak}]}; the template keeps its cover, logos, headers and styles and the content follows them.\n\
+        format='pptx' writes editable PowerPoint on a template's layouts: {template?, keep_slides?, replace?,\n\
+        style?, palette?, start_color?, slides:[{layout:<name from template_inspect>|cover|bullets|two|image|\n\
+        table|closing, title, subtitle?, items?, text?, image?, image_side?:right|left|background, table?,\n\
+        organizer?, notes?}]}. 'organizer' takes the spec of the organizer tool and becomes native shapes in\n\
+        the template's colors (a figure in docx and report). A template whose design is drawn on its sample\n\
+        slides (template_inspect: full_picture) also needs 'looks': see study_guide('slides').\n\
+        format='report' and 'slides' are the ReportLab PDFs: report {abstract?, toc?, watermark?, palette?, font:'serif'|'sans', blocks:[...chart|columns]}\n\
+        with navigable outline and 'page / total'; slides {slides:[{layout:cover|bullets|table|chart|closing}]}\n\
+        at 16:9 with progress bar and 'reveal' builds. A table is table:{header, rows} (or header and rows\n\
+        loose) in every format; layout aliases follow the layout's type, whatever its language. The file takes\n\
+        the format's extension (docx, pptx, pdf); the answer's 'ignored' names keys no block or slide uses and\n\
+        'warnings' the organizers whose text does not fit. Run template_inspect on a template first."
     )]
     fn render_document(&self, Parameters(args): Parameters<SpecArgs>) -> CallToolResult {
-        reply(render_document(&args.spec, &args.out_dir))
+        reply(document::render_document(&args.spec, &args.out_dir))
     }
 
     #[tool(
@@ -457,19 +564,22 @@ impl Study {
 #[tool_handler(
     name = "study",
     instructions = "Academic and study work by data, for any field and any language. It carries no subject \
-    knowledge.\nTools: writing_check, burstiness, grammar_check, final_check, study_guide, concept_map, \
-    render_document, template_inspect, to_pdf, pdf_inspect, cite, check_links, image_search, toolkit, \
-    workspace_init, area_add, reference_add, workspace_status.\nWork inside a workspace: workspace_init scaffolds \
-    one (conventions, styles, templates, tools, memory and per-area knowledge and bibliography) and writes its own \
-    CLAUDE.md; area_add adds a subject to it. render_document builds PDFs (report, slides) and editable Word and \
-    PowerPoint (docx, pptx) on the institution's own template, which template_inspect describes first; to_pdf turns \
-    a Word or PowerPoint deliverable into its PDF, and pdf_inspect checks any PDF (pages, sizes, fonts, blank \
-    pages, a sheet of how the pages look) before it is delivered. The external dependencies live outside this server -- toolkit is the \
-    catalog of what to install (Typst, pandoc, diagram CLIs, LanguageTool) and which ones need a key. Read \
-    study_guide before writing or building anything, and study_guide('assignment') before reading a brief that \
-    arrives as a photo. final_check runs the three text checks once over the finished text before delivering, \
-    never paragraph by paragraph, and check_links opens every link of the reference list: a link that does not \
-    answer is cited by the archived copy it reports, never delivered unopened."
+    knowledge.\nTools: writing_check, burstiness, grammar_check, final_check, study_guide, concept_map, organizer, \
+    render_document, template_inspect, to_pdf, document_inspect, compress, cite, check_links, image_search, image_fetch, \
+    toolkit, workspace_init, area_add, reference_add, workspace_status.\nWork inside a workspace: workspace_init \
+    scaffolds one (conventions, styles, templates, tools, memory and per-area knowledge and bibliography) and writes \
+    its own CLAUDE.md; area_add adds a subject to it. render_document builds PDFs (report, slides) and editable Word \
+    and PowerPoint (docx, pptx) on the institution's own template, which template_inspect describes first, with \
+    graphic organizers given as data (native shapes in PowerPoint), never drawn by a script; image_search shows free \
+    images to choose from and image_fetch downloads them with their credit; to_pdf turns a Word or PowerPoint \
+    deliverable into its PDF; document_inspect shows how the pages of a PowerPoint, Word or PDF look before it is \
+    delivered, and compress makes one smaller only when the user or an upload limit asks for it. The external \
+    dependencies live outside this server -- toolkit is the catalog of what to install (Typst, pandoc, diagram CLIs, \
+    LanguageTool) and which ones need a key. Read study_guide before writing or building anything, and \
+    study_guide('assignment') before reading a brief that arrives as a photo. final_check runs the three text checks \
+    once over the finished file before delivering, never paragraph by paragraph, and check_links opens every link of \
+    the reference list: a link that does not answer is cited by the archived copy it reports, never delivered \
+    unopened."
 )]
 impl ServerHandler for Study {}
 
@@ -477,6 +587,10 @@ fn command_line(args: &[String]) -> Option<String> {
     match args {
         [command] if command == "toolkit" => Some(guide::toolkit("")),
         [command, topic] if command == "toolkit" => Some(guide::toolkit(topic)),
+        [command] if command == "organizers" => {
+            let request = serde_json::from_reader(io::stdin()).unwrap_or_default();
+            Some(organizer::answer(&request).to_string())
+        }
         _ => None,
     }
 }

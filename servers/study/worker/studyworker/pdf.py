@@ -64,7 +64,7 @@ def _sheet(document: PdfDocument, pages: list[int], target: str) -> dict[str, An
     return {"rendered": shown, "size": list(canvas.size)}
 
 
-def pdf_inspect(path: str, pages: str, text: bool, target: str | None) -> dict[str, Any]:
+def inspect_pdf(path: str, pages: str, text: bool, target: str | None) -> dict[str, Any]:
     document = PdfDocument(path)
     try:
         count = len(document)

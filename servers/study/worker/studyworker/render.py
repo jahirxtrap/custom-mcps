@@ -592,7 +592,7 @@ def _slides(spec: dict[str, Any], out: Path) -> dict[str, Any]:
             "ignored": unused(slides, "slides", _slide_keys)}
 
 
-def render_document(spec: dict[str, Any], out: str | Path) -> dict[str, Any]:
+def render_document(spec: dict[str, Any], out: str | Path, organizers: dict[str, Any] | None = None) -> dict[str, Any]:
     """Build a spec into a file: report and slides as PDF, docx and pptx as editable Office files."""
     target = Path(out)
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -604,5 +604,5 @@ def render_document(spec: dict[str, Any], out: str | Path) -> dict[str, Any]:
     if fmt == "docx":
         return render_docx(spec, target)
     if fmt == "pptx":
-        return render_pptx(spec, target)
+        return render_pptx(spec, target, organizers or {})
     raise ValueError(f"unknown format '{fmt}'; use 'report', 'slides', 'docx' or 'pptx'")

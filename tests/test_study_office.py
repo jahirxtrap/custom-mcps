@@ -4,6 +4,7 @@ import pytest
 from docx import Document
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
+from docx.shared import Cm
 from PIL import Image
 from pptx import Presentation
 from reportlab.pdfgen import canvas
@@ -160,6 +161,64 @@ def test_pptx_fills_layouts_by_alias_and_drops_empty_placeholders(tmp_path, pict
     assert any(getattr(shape, "image", None) is not None for shape in presentation.slides[2].shapes)
     assert any(shape.has_table for shape in presentation.slides[3].shapes)
     assert any(getattr(shape, "image", None) is not None for shape in presentation.slides[4].shapes)
+
+
+def test_pptx_contents_share_a_slide_without_overlapping(tmp_path, picture):
+    table = {"header": ["A", "B"], "rows": [["1", "2"]]}
+    spec = {"format": "pptx", "slides": [
+        {"title": "Whole", "image": str(picture)},
+        {"title": "Beside", "items": ["one"], "image": str(picture)},
+        {"title": "Left", "items": ["one"], "image": str(picture), "image_side": "left"},
+        {"title": "Three", "text": "words", "image": str(picture), "table": table}]}
+    render_document(spec, tmp_path / "deck.pptx")
+    deck = Presentation(str(tmp_path / "deck.pptx"))
+    title = deck.slides[0].shapes.title
+    assert abs(title.left + title.width / 2 - deck.slide_width / 2) < deck.slide_width / 100
+    for slide in deck.slides:
+        spans = sorted((shape.left, shape.left + shape.width) for shape in slide.shapes if shape != slide.shapes.title)
+        assert all(one[1] <= other[0] for one, other in zip(spans, spans[1:], strict=False))
+        assert spans[0][0] >= 0 and spans[-1][1] <= deck.slide_width
+    whole = next(shape for shape in deck.slides[0].shapes if getattr(shape, "image", None))
+    assert abs(whole.width / whole.height - 320 / 180) < 0.01
+    with pytest.raises(ValueError, match="background"):
+        wrong = {"title": "x", "image": str(picture), "image_side": "top"}
+        render_document({"format": "pptx", "slides": [wrong]}, tmp_path / "bad.pptx")
+
+
+def test_pptx_wears_the_design_drawn_on_the_sample_slides(tmp_path, picture):
+    template = tmp_path / "drawn.pptx"
+    base = Presentation()
+    for text in ("COVER ART", "CONTENT ART"):
+        sample = base.slides.add_slide(base.slide_layouts[6])
+        sample.shapes.add_picture(str(picture), 0, 0, base.slide_width, base.slide_height)
+        sample.shapes.add_textbox(0, 0, Cm(5), Cm(1)).text_frame.text = text
+    base.save(str(template))
+    assert [slide.get("full_picture") for slide in inspect_template(str(template))["slides"]] == [True, True]
+
+    looks = {"cover": {"sample": 1}, "default": {
+        "sample": 2, "title_cm": [1, 0, 20, 3], "title_color": "#ffffff", "title_size": 30, "body_cm": [1, 4, 22, 13],
+        "text_color": "102030", "shadow": True}}
+    spec = {"format": "pptx", "template": str(template), "looks": looks, "replace": {"CONTENT ART": "MY COURSE"},
+            "slides": [{"layout": "cover"}, {"title": "One", "items": ["point"]},
+                       {"title": "Two", "items": ["point"], "image": str(picture), "image_side": "background"}]}
+    result = render_document(spec, tmp_path / "worn.pptx")
+    assert result["ignored"] == ["looks.default.shadow"]
+    assert (result["replaced"], result["template_slides_dropped"]) == (1, 2)
+    cover, one, two = Presentation(str(tmp_path / "worn.pptx")).slides
+    assert cover.shapes[0].image.blob == picture.read_bytes() and cover.shapes[1].text_frame.text == "COVER ART"
+    assert one.shapes[1].text_frame.text == "MY COURSE"
+    title, body = one.shapes.title, next(shape for shape in one.placeholders if shape.placeholder_format.idx == 1)
+    assert (title.top, title.height, body.top, body.height) == (0, Cm(3), Cm(4), Cm(13))
+    run = title.text_frame.paragraphs[0].runs[0]
+    assert (str(run.font.color.rgb), run.font.size.pt) == ("FFFFFF", 30)
+    assert str(body.text_frame.paragraphs[0].runs[0].font.color.rgb) == "102030"
+    behind = two.shapes[2]
+    assert (behind.top, behind.top + behind.height, behind.width) == (Cm(3), Cm(17), 9144000)
+    for slide in (cover, one, two):
+        ids = [shape.shape_id for shape in slide.shapes]
+        assert len(ids) == len(set(ids))
+    with pytest.raises(ValueError, match="from 1 to 2"):
+        render_document({**spec, "looks": {"default": {"sample": 9}}}, tmp_path / "bad.pptx")
 
 
 def test_pptx_on_a_template_keeps_or_drops_its_slides(tmp_path):

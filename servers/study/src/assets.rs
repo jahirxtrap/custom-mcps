@@ -61,9 +61,29 @@ signatures. Avoid:
 
 Golden rule: it should look made by a person for a specific task, not a stock template.
 
-`concept_map` renders an organizer as a PNG. When the deliverable is Word or PowerPoint, embed it
-(an image block in the docx spec, an image slide in the pptx spec); it is not a separate file to
-hand in.
+## Organizers by data
+
+Never write a script to draw an organizer. Give render_document its content: `organizer` in a
+PowerPoint slide becomes native shapes the user can edit, and a block of type organizer in Word or
+a report becomes a figure. The text is measured, so it stays inside its box, and `warnings` names
+what does not fit: shorten it or split the slide. The `organizer` tool draws one alone as a PNG.
+
+{ "kind": "map", "center": "Main idea", "style": "solid"|"soft"|"outline", "note": "closing line",
+  "items": [ {"label": "Branch", "text": "one short sentence"}, {"label": "Branch", "items": ["a", "b"]} ] }
+
+Pick the kind by how the ideas relate:
+- Parts of a whole: map, tree, bracket (synoptic table), radial, temple (center is the roof, items
+  the pillars, base the floor).
+- Order: sequence, steps, cycle, timeline (label is the date), funnel.
+- Cause: fishbone, cause_effect (inputs and outputs instead of items).
+- Comparison: versus, balance (tilt left or right), venn (2 or 3 items and common), quadrants (4
+  items and axes {x, y}).
+- Levels: pyramid, target.
+- Loose ideas: cards, honeycomb, figures (label is the number).
+
+One style per deck, set beside "slides" together with palette and start_color; without a palette
+the template's own colors are used. Do not repeat a kind on every slide, and change kind and style
+from one work to the next so they do not look alike.
 "##;
 
 pub const ASSIGNMENT_GUIDE: &str = r##"# Assignments: read the brief before producing
@@ -98,11 +118,20 @@ Read the user's intent before adding any image:
 - Otherwise ("add an image of...", "find a photo", "search a photo of..."), SEARCH free, openly
   licensed sources. Never AI-generate when the user asked to search.
 
-Free sources to search first (all free, most openly licensed):
-- Wikimedia Commons (public domain and Creative Commons). MediaSearch:
-  https://commons.wikimedia.org/w/index.php?search=<query>&title=Special:MediaSearch&type=image
-- Openverse (aggregates hundreds of millions of CC and public-domain images):
-  https://openverse.org/search?q=<query>
+How to search:
+1. image_search with a few concrete words (English finds the most). It looks in Wikimedia Commons
+   and Openverse, keeps only images whose license allows reuse, and returns one numbered sheet with
+   the author, license and size of each. license='no_credit' keeps public domain and CC0.
+2. Look at the sheet and choose: the subject must be the one asked for, sharp, with no watermark.
+   Nothing fits? Search again with other words before settling for a poor one.
+3. image_fetch with the ids downloads them, already scaled for a slide, and writes their credit
+   lines in credits.md. Where credit_needed is true, the credit goes in the caption or in a credits
+   section.
+
+In a PowerPoint spec, image_side = right, left or background places the photo beside or behind the
+content, cropped without deforming it.
+
+Other sources, when those two do not have it:
 - Wikipedia article images for a specific named subject (person, place, species, artwork).
 - Flickr Commons and open institutional collections (public domain): NASA Images, Smithsonian
   Open Access, PhyloPic for silhouettes.
@@ -115,16 +144,13 @@ Licensing and attribution (always):
   CC BY-SA require credit; check NonCommercial and NoDerivs terms before reusing.
 - For CC BY and CC BY-SA, record author, work title, source URL and license, and add the
   attribution in the caption or a credits section.
-- Prefer the full-resolution original from the file page, not a thumbnail or a watermarked preview.
-- Save the source URL and license with the figure (a caption or the reference library).
+- From another source take the full-resolution original from the file page, not a thumbnail, and
+  save its URL and license with the figure.
 
 AI generation (only when explicitly requested):
 - Pollinations is free and needs no key: GET https://image.pollinations.ai/prompt/<text>.
 - Any local or API generator the user already has is fine. Disclose that a figure is AI-generated
   when the academic context calls for honesty about the source.
-
-This is guidance; the image_search tool builds the ready queries for a subject, and your host web
-tools (search and fetch) pull the actual files.
 "##;
 
 pub const DOCUMENTS_GUIDE: &str = r##"# Documents: pick the engine before you build
@@ -171,6 +197,11 @@ page makes the converter insert a blank page, which a submitted PDF should not c
 only for a document meant to be printed double-sided. A Typst paper needs no conversion: Typst
 writes the PDF itself.
 
+Look at the finished file with document_inspect before delivering: it takes the .docx, .pptx or
+.pdf and returns one image of its pages. Deliver it as it is. compress is for when the user asks
+for a smaller file or the platform has a limit (max_mb): it writes a copy, without losing quality
+when that is enough, and says how much each photo changed.
+
 The render_document spec, format='docx':
 { "format": "docx", "template": "templates/<format>.docx",
   "replace": {"STUDENT NAME": "...", "COURSE": "..."}, "remove": ["Sample paragraph to drop"],
@@ -183,6 +214,7 @@ The render_document spec, format='docx':
               {"type":"list","items":[...],"ordered":false},
               {"type":"table","header":[...],"rows":[[...]],"caption"},
               {"type":"image","path","width_cm","caption"},
+              {"type":"organizer","organizer":{...},"width_cm","caption"},
               {"type":"pagebreak"},
               {"type":"references","items":[...]} ] }
 Run template_inspect on the template first: it lists the cover, header and text-box texts to put
@@ -200,6 +232,8 @@ The render_document spec, format='report':
               {"type":"table","header":[...],"rows":[[...]],"highlight":0,"caption"},
               {"type":"chart","kind":"bar"|"line"|"pie","categories":[...],"values":[...],
                "threshold":50,"label_format":"%d %%","caption"},
+              {"type":"image","path","width_cm","caption"},
+              {"type":"organizer","organizer":{...},"width_cm","caption"},
               {"type":"columns","count":2},
               {"type":"pagebreak"},
               {"type":"references","items":[...]} ] }
@@ -231,15 +265,30 @@ technical PDF deck (ReportLab)?"
 The render_document spec, format='pptx':
 { "format": "pptx", "template": "templates/<format>.pptx", "keep_slides": false,
   "replace": {"text in a kept slide": "new text"},
+  "style": "solid"|"soft"|"outline", "palette": ["#1f6f78", ...], "start_color": 0,
   "slides": [ {"layout":"cover","title","subtitle"},
               {"layout":"bullets","title","items":["point", {"lead":"Word.","text":"the rest","level":1}],
                "notes":"speaker notes"},
               {"layout":"image","title","image":"path","text":"caption or side text"},
               {"layout":"table","title","table":{"header":[...],"rows":[[...]]}},
-              {"layout":"two","title","items":[...],"image":"path"} ] }
+              {"layout":"two","title","items":[...],"image":"path"},
+              {"title","organizer":{"kind","items":[...]},"image":"path",
+               "image_side":"right"|"left"|"background"} ] }
 'layout' takes a layout name or index from template_inspect; the aliases cover, bullets, section,
 two, image, table, closing and blank map to the usual names. Placeholders a slide does not fill
-are removed, so no "Click to add text" box is left behind.
+are removed, so no "Click to add text" box is left behind. Text, image, table and organizer can
+share a slide: each gets its own part of the content area. 'organizer' draws a graphic organizer
+with native, editable shapes in the template's colors; its kinds are in study_guide('visual').
+
+Many templates keep their design in the sample slides, not in the layouts: template_inspect marks
+those slides with full_picture, and a new slide would come out blank. Look at them with
+document_inspect and describe them once in "looks", beside "slides":
+  "looks": { "cover": {"sample": 1}, "closing": {"sample": 3},
+             "default": {"sample": 2, "title_cm": [1, 0, 24.5, 3], "title_color": "#ffffff",
+                         "title_size": 30, "body_cm": [1.4, 3.9, 31, 13.9]} }
+A look is named after the 'layout' that wears it, or default for the rest. 'sample' is the number
+of the sample slide whose drawing goes behind the content; the boxes are [left, top, width, height]
+where the design leaves room; text_color and background (a dark design) are optional.
 
 The render_document spec, format='slides':
 { "format": "slides", "title", "progress": true, "font", "palette",
@@ -351,10 +400,11 @@ can carry more than one at a time.
    area's language. Default to the user's language and keep spelling and accents correct.
 2. Human voice and correctness: write the whole text first, following `conventions/writing-rules.md`
    (no em dashes, no AI filler, no default lists; vary sentence length). When it is finished, run
-   `final_check` once over the complete text (it runs writing_check, burstiness and grammar_check
-   together), fix what it finds, and deliver. Never check paragraph by paragraph. Spelling hits
-   on names, technical terms and citations are the author's call, not errors to correct. For
-   graphics: no meta labels, no brand footers, a palette of two to four colors.
+   `final_check` once with the finished file in `path` (it reads the .docx, .pptx or .pdf itself and
+   says the slide, section or page of each finding), fix what it finds, and deliver. Never check
+   paragraph by paragraph. Spelling hits on names, technical terms and citations are the author's
+   call, not errors to correct. For graphics: no meta labels, no brand footers, a palette of two
+   to four colors.
 3. Area knowledge: for a task in area X, read and cite from `areas/<X>/knowledge.md`. Never invent
    authors, works, dates, or data. Verify anything marked as unconfirmed before citing it. Once
    `knowledge.md` grows past a few pages, split it by topic with an index at the top and read
@@ -369,9 +419,10 @@ can carry more than one at a time.
    `memory/works/README.md` (date, area, kind, format, status, files). `log.md` keeps standing
    instructions, deadlines and open items only, never a second copy of a work. When the user
    gives a new instruction or preference, update `profile.md` or `log.md` without being asked.
-6. Images: search free, openly licensed sources first (Wikimedia Commons, Openverse, Google
-   reusable), take the full-resolution original, and record the license and credit. Generate with
-   AI only if the user explicitly asks. See `study_guide('images')` and the `image_search` tool.
+6. Images: `image_search` shows a numbered sheet of free images; look at it, choose, and download
+   with `image_fetch` into the work's folder (or rule 12). Put the credit in the document where it
+   says `credit_needed`. Generate with AI only if the user explicitly asks. See
+   `study_guide('images')`.
 7. Engine choice: never assume one. Before building a document or a deck, ASK what the
    institution expects, then pick the engine for that answer. Word that will be uploaded or
    corrected: `render_document` with format='docx' on the institution's template (rule 10). Long
@@ -385,23 +436,27 @@ can carry more than one at a time.
    norm, length, members, deadline), confirm it with the user, and record it in the work file.
    See `study_guide('assignment')`. A change to something already delivered starts from its work
    file and regenerates; it never rebuilds from scratch.
-9. Generators and scripts. A document or deck that no tool produces is built by a script: that
-   is expected, not a workaround. Keep the content apart from the assembly (what the work says in
-   one file, how it is laid out in another), so a change request is a parameter, not a rewrite.
-   One folder per work, `areas/<area>/documents/<work>/` or `areas/<area>/slides/<work>/`, with
-   its scripts and intermediates inside, and the final file in `areas/<area>/out/`. Anything two
-   works need (a cover, table styles, image cropping) moves to `tools/` at the root as a module
-   with a one-line docstring. Read `workspace_status` before writing a helper: it lists what
-   `tools/` already has. A script finds its final folder with `out_dir(__file__)` from
-   `tools/paths.py`, after `sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "tools"))`.
+9. Generators and scripts. Graphic organizers are data, not scripts: `organizer` in a slide or a
+   block of `render_document` draws them (21 kinds, editable in PowerPoint; see
+   `study_guide('visual')`). Change kind and style from one work to the next. A document or deck
+   that no tool produces is built by a script: that is expected, not a workaround. Keep the content
+   apart from the assembly (what the work says in one file, how it is laid out in another), so a
+   change request is a parameter, not a rewrite. One folder per work,
+   `areas/<area>/documents/<work>/` or `areas/<area>/slides/<work>/`, with its scripts and
+   intermediates inside, and the final file in `areas/<area>/out/`. Anything two works need (a
+   cover, table styles, image cropping) moves to `tools/` at the root as a module with a one-line
+   docstring. Read `workspace_status` before writing a helper: it lists what `tools/` already has.
+   A script finds its final folder with `out_dir(__file__)` from `tools/paths.py`, after
+   `sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "tools"))`.
    A PDF of a Word or PowerPoint deliverable comes from the `to_pdf` tool, next to its source in
    `out/`.
 10. Institutional formats. A `.docx` or `.pptx` the institution hands out goes to `templates/`
     under a name that says whose it is, the moment it arrives. Run `template_inspect` on it once,
     note in `memory/profile.md` which texts of its cover, headers and layouts get replaced by
     what, and from then on every work on that format is `render_document` with that `template`
-    and `replace`. A format that only exists as a photo is rebuilt once into a template file and
-    kept the same way.
+    and `replace`. When a PowerPoint keeps its design in its sample slides (`full_picture`), note
+    its `looks` there too (`study_guide('slides')`), or the new slides come out blank. A format
+    that only exists as a photo is rebuilt once into a template file and kept the same way.
 11. One Python environment. A single `.venv` at the root runs every script of the workspace, and
     its packages are listed in `requirements.txt`. Build or rebuild it with
     `uv venv .venv && uv pip install -r requirements.txt`, and run scripts with `.venv`'s Python.
@@ -410,8 +465,12 @@ can carry more than one at a time.
 12. Shared images. A photo or figure that more than one work uses lives once in
     `areas/<area>/library/images/` and every work points to that path; never copy it into a
     work's folder. A copy per work is how the same picture ends up stored many times.
-13. Previews outside the workspace. Page images rendered to review a deliverable go to the system
-    temp folder and are deleted after the check; only deliverables and their sources stay here.
+13. Look before delivering. `document_inspect` takes the .pptx, .docx or .pdf and returns one
+    image of its pages: no script, no PDF in between. Its images go to the system temp folder;
+    only deliverables and their sources stay here.
+14. File size. Deliver the original, untouched. Use `compress` only if the user asks for a smaller
+    file or there is a limit, which goes in `max_mb`. It leaves a copy beside the original and
+    loses no quality unless the limit demands it; tell the user what changed.
 
 ## Layout
 
@@ -431,13 +490,16 @@ can carry more than one at a time.
 ## Tools
 
 The `study` MCP server (the `study@custom-mcps` plugin, which also brings the `openalex` and
-`semantic-scholar` research servers, or a registration of your own) provides writing_check,
-burstiness, grammar_check, final_check, study_guide, concept_map, cite, image_search,
-render_document (report and slides as PDF, docx and pptx on a template), template_inspect, to_pdf,
-toolkit, and the workspace tools (workspace_init, area_add, reference_add, workspace_status, which
-also flags a `references.bib` entry Typst would refuse). Call `toolkit`
-to see what else to install for documents, slides, research, diagrams, Typst, and grammar
-(LanguageTool).
+`semantic-scholar` research servers, or a registration of your own) provides:
+
+- Text: final_check (writing_check, burstiness and grammar_check in one), cite, check_links.
+- Files: render_document (report and slides as PDF, docx and pptx on a template), template_inspect,
+  to_pdf, document_inspect, compress.
+- Graphics: organizer, concept_map, image_search, image_fetch.
+- Guides: study_guide, and toolkit, which says what else to install (Typst, pandoc, LanguageTool,
+  diagrams, research).
+- Workspace: workspace_init, area_add, reference_add, and workspace_status, which also flags a
+  `references.bib` entry Typst would refuse.
 "##;
 
 pub const TOOLS_README: &str = r##"# Tools

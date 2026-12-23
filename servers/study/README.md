@@ -3,20 +3,20 @@
 An **area-agnostic, language-agnostic** MCP server for academic and study work. It distills the
 reusable half of an academic-work assistant into tools: catch "AI tells" in writing, check spelling
 and grammar through a local LanguageTool, write editable Word and PowerPoint on the institution's own
-template and turn them into PDF, format citations, render concept maps by data, typeset professional
-PDFs and decks, source images from free licensed providers, and scaffold a multi-area study
-**workspace**. It carries no subject
-knowledge; you choose the field. For what it doesn't reimplement (Word, deep research, diagrams),
+template and turn them into PDF, draw graphic organizers by data, make a file smaller for an upload
+limit, format citations, typeset professional PDFs and decks, find free images with their credit, and
+scaffold a multi-area study **workspace**. It carries no subject knowledge; you choose the field. For what it doesn't reimplement (Word, deep research, diagrams),
 the `toolkit` tool tells you exactly what to install.
 
 Written in Rust on [`rmcp`](https://docs.rs/rmcp): one binary serves every tool and is ready in
 about 0.01 s. Only what has no Rust equivalent runs in Python, in a short process the binary starts
 when a call needs it: `render_document` (ReportLab, python-docx, python-pptx), `template_inspect`,
-and the pages of a PDF in `pdf_inspect` and `reference_add` (pdfium). That process runs `worker/studyworker` with `uv`
+and the pages of a PDF in `document_inspect` and `reference_add` (pdfium). That process runs `worker/studyworker` with `uv`
 on the pinned `constraints.txt`, so the first such call installs nine wheels once and the next ones
-start in under a second. The writing checks, citations, links, concept maps, workspaces and `to_pdf`
-never touch Python; the concept map shapes text with rustybuzz (HarfBuzz), kerning included, as
-Pillow does with libraqm, so a map comes out the same size on every system.
+start in under a second. The writing checks, citations, links, organizers, compression, image search,
+workspaces and `to_pdf` never touch Python; an organizer inside a PowerPoint is laid out in Rust too,
+and python-pptx only places its shapes. Text is measured with rustybuzz (HarfBuzz), kerning included,
+as Pillow does with libraqm.
 
 ## Tools
 
@@ -26,15 +26,18 @@ Pillow does with libraqm, so a map comes out the same size on every system.
 | `burstiness` | `text` | Sentence-length variation (detectors penalize uniformity): mean, stdev, coefficient of variation, score. Language-agnostic. |
 | `grammar_check` | `text`, `language` | Spelling and grammar through a local LanguageTool (30+ languages; `auto` detects). Markdown and pandoc markup is removed first; every finding points to the original line with the flagged text, message, replacements, rule and category, plus counts by category. Once over the finished text; names and technical terms flagged as spelling are the author's call. Needs LanguageTool (see `toolkit('grammar')`). |
 | `study_guide` | `topic=""` | Embedded guidance: `writing` / `citations` / `structure` / `visual` / `images` / `slides` / `documents` / `assignment` (reading a brief that arrives as a photo). |
-| `concept_map` | `spec`, `out_dir=""` | Concept map / organizer from a JSON spec to a PNG (returns the image + `path=`), following the anti-AI visual rules. |
-| `final_check` | `text`, `language` | The three checks in one call over the finished text: a summary line plus the writing, burstiness and grammar reports. |
-| `render_document` | `spec`, `out_dir=""` | Build a document or deck. `format='docx'`: editable Word on the institution's template (its cover, logos, headers, styles and margins stay; cover texts replaced; content appended with its styles) or from scratch. `format='pptx'`: editable PowerPoint on a template's layouts (title, bullets with levels, image, table, notes per slide). `format='report'` and `'slides'`: ReportLab PDFs (outline, vector charts, images, two columns; 16:9 deck with reveal builds). A table is `table: {header, rows}` (or `header` and `rows` loose) in every format; the file takes the format's extension, and `ignored` names the keys a block or slide does not use. |
-| `template_inspect` | `path` | What a `.docx` or `.pptx` template offers: sections and margins, the styles it really uses and whether the ones `render_document` needs exist, the texts of cover, headers, footers and text boxes (what to replace or remove; a long text is clipped to 160 characters, and that clipped text works as a prefix in `remove`), or the slide size and every layout with its placeholders. Changes nothing. |
+| `concept_map` | `spec`, `out_dir=""` | Concept map from a JSON spec to a PNG (returns the image + `path=`), following the anti-AI visual rules. |
+| `organizer` | `spec`, `out_dir=""` | Graphic organizer from its content to a PNG: `map`, `radial`, `tree`, `bracket`, `fishbone`, `cause_effect`, `sequence`, `steps`, `timeline`, `cycle`, `cards`, `honeycomb`, `pyramid`, `funnel`, `target`, `venn`, `versus`, `balance`, `quadrants`, `temple`, `figures`; styles `solid`, `soft`, `outline`. The text is measured to stay inside its box and `warnings` names what does not fit. The same object goes in `render_document`, where PowerPoint gets native, editable shapes. |
+| `final_check` | `text=""`, `path=""`, `language` | The three checks in one call over the finished file (`.pptx`, `.docx`, `.odt`, `.odp`, `.pdf`, Markdown or text) or the words in `text`: a summary line plus the writing, burstiness and grammar reports, each finding with its slide, section or page. |
+| `render_document` | `spec`, `out_dir=""` | Build a document or deck. `format='docx'`: editable Word on the institution's template (its cover, logos, headers, styles and margins stay; cover texts replaced; content appended with its styles) or from scratch. `format='pptx'`: editable PowerPoint on a template's layouts (title, bullets with levels, photo beside or behind with `image_side`, table, notes per slide). A template whose design is drawn on its sample slides, not in its layouts, is worn through `looks`: the sample slide behind each kind of slide and where its title and content go. `organizer` in a slide draws a graphic organizer with native shapes in the template's colors; a block of type `organizer` puts it as a figure in Word and in a report. `format='report'` and `'slides'`: ReportLab PDFs (outline, vector charts, images, two columns; 16:9 deck with reveal builds). A table is `table: {header, rows}` (or `header` and `rows` loose) in every format; the file takes the format's extension, and `ignored` names the keys a block or slide does not use. |
+| `template_inspect` | `path` | What a `.docx` or `.pptx` template offers: sections and margins, the styles it really uses and whether the ones `render_document` needs exist, the texts of cover, headers, footers and text boxes (what to replace or remove; a long text is clipped to 160 characters, and that clipped text works as a prefix in `remove`), or the slide size, every layout with its placeholders and the sample slides, with `full_picture` on those whose design is a picture. Changes nothing. |
 | `to_pdf` | `path`, `out_dir=""`, `skip_empty_pages=true` | The PDF of a Word, PowerPoint or other office file, next to it or into `out_dir`, through a Gotenberg server (`gotenberg_url`) or else LibreOffice's `soffice` on PATH. `skip_empty_pages` drops the blank pages a section that starts on an odd page inserts; `false` keeps them for double-sided printing. Answers the path, the converter and the page count, or `available=false` with how to get a converter. |
-| `pdf_inspect` | `path`, `pages=""`, `text=false`, `render=true`, `out_dir=""` | A finished PDF checked in one call: page count, page sizes in mm with the paper they match and their orientation, blank pages, metadata, and every font with whether it is embedded. `pages` (`1-3,7`, all by default) picks the pages of `text` (their text, read by pdfium) and of the sheet `render` draws: one image of up to 12 pages in a grid with their numbers, a single page large enough to read. |
+| `document_inspect` | `path`, `pages=""`, `text=false`, `render=true`, `out_dir=""` | A finished PDF, PowerPoint, Word or other office file checked in one call (an office file is converted on the way, as `to_pdf` does, and nothing is left behind): page count, page sizes in mm with the paper they match and their orientation, blank pages and, for a PDF, metadata and every font with whether it is embedded. `pages` (`1-3,7`, all by default) picks the pages of `text` (their text, read by pdfium) and of the sheet `render` draws: one image of up to 12 pages in a grid with their numbers, a single page large enough to read. |
 | `cite` | `fields=""`, `doi=""`, `language=""` | APA 7 reference + in-text + BibTeX from fields, or resolve a DOI to BibTeX (network). Types: article, book, chapter (with editors), thesis, report, web (or online); an author in braces or `{"name", "group": true}` is an institution, written whole; `ignored` names the fields the type does not use and `warnings` the names of three or more words without a comma, which read as a person. `language` (any CSL locale: `es`, `de`, `pt-BR`...) writes APA's fixed words in that language and reads its month names. |
 | `check_links` | `text=""`, `path=""` | Open every URL in a text or under a path (a `.bib`, a Markdown file, a work folder; DOIs as doi.org links) and report the ones that do not answer: status or error, `file:line`, and the latest Internet Archive copy as the URL to cite instead. Only a 2xx passes; the status is reported, not judged. DOIs are checked at the registry; private hosts and credentialed URLs are never opened (network). |
-| `image_search` | `subject`, `kind=""` | Brief for sourcing a real image from free, openly licensed providers (Wikimedia Commons, Openverse, Google reusable, Flickr): search/API URLs + licensing checklist; AI only when explicitly asked. |
+| `compress` | `path`, `max_mb=0`, `quality=""`, `out_dir=""` | A smaller copy of a PowerPoint, Word, Excel, OpenDocument, PDF, JPEG or PNG; the original is never touched. By default nothing is lost: photos keep their exact pixels (JPEG re-coded as progressive, PNG through oxipng, PDF streams packed again, duplicates shared). `quality='screen'` scales photos to the size they are shown. `max_mb` lands just under a limit, sharing the budget so the worst photo is as good as possible. The answer gives the similarity of each change (1 is identical). A signed or protected file is refused, and a copy that is not smaller is not written. |
+| `image_search` | `subject`, `kind=""`, `license=""`, `orientation=""`, `min_width=0`, `count=0`, `out_dir=""` | Real images of a subject in Wikimedia Commons and Openverse, only those whose license allows reuse: one numbered sheet of thumbnails and the id, title, author, license, size and page of each (network). |
+| `image_fetch` | `ids`, `out_dir`, `max_px=1920` | Download the chosen images, scaled for a slide, with their credit line, added to `credits.md` in that folder (network). |
 | `toolkit` | `topic=""` | The ecosystem to install (documents, slides, research, citations, diagrams, typst, images, video, humanize, grammar): commands, API keys, how to configure them. |
 | `workspace_init` | `path`, `areas=""` | Scaffold a multi-area study workspace (conventions, styles, memory, areas, one `requirements.txt` for every work's scripts, `tools/paths.py`) with a generated CLAUDE.md. |
 | `area_add` | `path`, `name` | Add a study area with its knowledge base and reference library. |
@@ -96,7 +99,7 @@ plugin option, set with `claude plugin configure study@custom-mcps` or from `/pl
 |---|---|
 | `languagetool_url` | A LanguageTool server you keep running, for `grammar_check` (sub-second checks). |
 | `languagetool_home` | The unzipped LanguageTool folder, used when no server is set (one JVM start per check; Java 17+ on PATH). |
-| `gotenberg_url` | A Gotenberg server, for `to_pdf`; empty means LibreOffice's `soffice` on PATH. |
+| `gotenberg_url` | A Gotenberg server, for `to_pdf` and `document_inspect`; empty means LibreOffice's `soffice` on PATH. |
 | `openalex_mailto` | Email sent to OpenAlex as `mailto=` (its polite pool). |
 | `openalex_key` | Free OpenAlex account key, raises the rate limits (stored in the secure store). |
 | `semantic_scholar_key` | Optional Semantic Scholar key, raises the rate limits (secure store). |
@@ -147,8 +150,8 @@ how to open one and write on it, never whose it is.
 
 ## Output contract
 
-`concept_map` returns a standard image block plus a `path=<abs> mime=image/png size=NxN` line, and
-`pdf_inspect` adds its JSON report after them. `render_document` writes a PDF and returns JSON with its path, format and page count; `to_pdf`
+`concept_map` returns a standard image block plus a `path=<abs> mime=image/png size=NxN` line;
+`organizer`, `document_inspect` and `image_search` add their JSON report after them. `render_document` writes a PDF and returns JSON with its path, format and page count; `to_pdf`
 returns JSON with the PDF's path, the converter and the page count. The server
 stays UI-agnostic; rendering the artifact to a user is the host agent's job.
 
