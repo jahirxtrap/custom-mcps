@@ -20,7 +20,7 @@
     },
     "semantic-scholar": {
       "command": "uvx",
-      "args": ["--from", "semantic-scholar-mcp==0.4.0", "--with", "mcp[cli]<2", "semantic-scholar-mcp"],
+      "args": ["--from", "semantic-scholar-mcp==0.6.0", "semantic-scholar-mcp"],
       "env": { "SEMANTIC_SCHOLAR_API_KEY": "${user_config.semantic_scholar_key}" }
     }
   }

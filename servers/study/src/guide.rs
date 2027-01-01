@@ -164,7 +164,7 @@ const TOOLKIT: &[(&str, &[Item])] = &[
                 name: "Semantic Scholar MCP (semantic-scholar)",
                 what: "225M+ papers, citations, authors",
                 install: "bundled with the study plugin, it starts with it; on a standalone registration: \
-                claude mcp add semantic-scholar -s user -- uvx --with 'mcp[cli]<2' semantic-scholar-mcp",
+                claude mcp add semantic-scholar -s user -- uvx semantic-scholar-mcp",
                 get_key: "optional; request a key at https://www.semanticscholar.org/product/api to raise rate limits",
                 configure: "plugin option semantic_scholar_key (claude plugin configure study@custom-mcps); \
                 standalone: SEMANTIC_SCHOLAR_API_KEY in its environment",
