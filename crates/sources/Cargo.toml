@@ -1,0 +1,13 @@
+[package]
+name = "sources"
+version = "0.1.0"
+description = "Which files of a folder are the project's own: what git ignores, what tools mark as theirs and what a build leaves beside its manifest stay out, whatever the folder is called."
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+compat.workspace = true
+ignore.workspace = true

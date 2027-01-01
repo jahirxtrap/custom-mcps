@@ -344,7 +344,7 @@ custom-mcps/
 ├── .claude-plugin/  # marketplace.json (every server as a Claude Code plugin)
 ├── .github/         # rust.yml: builds the Rust servers for six targets and publishes their releases
 ├── Cargo.toml       # Cargo workspace of the servers and their shared crates
-├── crates/          # compat (Python's semantics in Rust), pyworker (runs a server's Python part), web (HTTP)
+├── crates/          # compat (Python's semantics in Rust), pyworker (runs a server's Python part), sources (a project's own files), web (HTTP)
 ├── pyproject.toml   # uv workspace of the servers' Python parts and the test suite
 ├── servers/         # each one a server (its crate in src/, a Python part in worker/ if it needs one) and a plugin
 │   ├── pixelart/    # draw / inspect / verify pixel art — Rust (rmcp): grid, ramps, shading, outline, preview

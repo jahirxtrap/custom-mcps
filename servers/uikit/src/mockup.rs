@@ -17,18 +17,6 @@ const DESIGN_EXT: &[&str] = &[
     ".css", ".scss", ".sass", ".less", ".ts", ".tsx", ".js", ".jsx", ".svelte", ".vue", ".html", ".kt", ".kts",
 ];
 const DEPENDENCY_FILES: &[&str] = &["package.json", "build.gradle", "build.gradle.kts", "libs.versions.toml"];
-const SKIP_DIRS: &[&str] = &[
-    "node_modules",
-    ".git",
-    "build",
-    "dist",
-    ".venv",
-    "venv",
-    "target",
-    ".svelte-kit",
-    ".next",
-    "coverage",
-];
 const THEME_JSON_MAX: u64 = 512 * 1024;
 const FONT_VARIABLE_WORDS: &[&str] = &["font", "sans", "serif", "mono", "family"];
 const GENERIC_FAMILIES: &[&str] = &[
@@ -513,19 +501,12 @@ impl Design {
     }
 }
 
-fn skipped(path: &Path) -> bool {
-    py::parts(path).iter().any(|part| SKIP_DIRS.contains(&part.as_str()))
-}
-
 fn design_files(base: &Path) -> Outcome<Vec<PathBuf>> {
     if base.is_file() {
         return Ok(vec![base.to_path_buf()]);
     }
     let mut files = source_files(base)?;
-    for entry in py::rglob_files(base) {
-        if skipped(&entry) {
-            continue;
-        }
+    for entry in sources::files(base) {
         let name = compat::file_name(&entry);
         let suffix = py::suffix(&entry);
         let small = || entry.metadata().is_ok_and(|meta| meta.len() <= THEME_JSON_MAX);

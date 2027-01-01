@@ -19,7 +19,6 @@ static THEME_KIND: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)\b(light|dar
 static THEME_NAME: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)\A(?:light|dark)\z"));
 static SOURCE_BLOCK: LazyLock<Regex> = LazyLock::new(|| pattern(r"\b(\w+)\s*:\s*\{"));
 static CSS_BLOCK: LazyLock<Regex> = LazyLock::new(|| pattern(r"([^{};]*)\{([^{}]*)\}"));
-const SKIP_DIRS: [&str; 7] = [".git", ".venv", "__pycache__", "build", "dist", "node_modules", "venv"];
 const THEME_SUFFIXES: [&str; 6] = [".json", ".css", ".ts", ".tsx", ".js", ".kt"];
 const SOURCE_NAMES: [&str; 3] = ["colors", "palette", "tokens"];
 
@@ -138,10 +137,6 @@ pub fn read_theme(file: &Path) -> Themes {
     }
 }
 
-fn skipped(path: &Path) -> bool {
-    py::parts(path).iter().any(|part| SKIP_DIRS.contains(&part.as_str()))
-}
-
 pub struct Read {
     pub themes: Themes,
     pub sources: IndexMap<String, String>,
@@ -150,14 +145,8 @@ pub struct Read {
 pub fn read_tokens(path: &str) -> Read {
     let base = PathBuf::from(path);
     let single = base.is_file();
-    let mut files: Vec<PathBuf> = if single {
-        vec![base.clone()]
-    } else {
-        py::rglob_files(&base)
-            .into_iter()
-            .filter(|file| THEME_SUFFIXES.contains(&py::suffix(file).as_str()) && !skipped(file))
-            .collect()
-    };
+    let mut files = sources::files(&base);
+    files.retain(|file| single || (base.is_dir() && THEME_SUFFIXES.contains(&py::suffix(file).as_str())));
     files.sort_by_cached_key(|file| py::path_key(file));
     let mut read = Read {
         themes: Themes::new(),

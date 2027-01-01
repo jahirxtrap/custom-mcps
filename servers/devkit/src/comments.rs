@@ -9,7 +9,7 @@ use ruff_python_parser::{Mode, ParseOptions, parse_unchecked};
 use ruff_text_size::Ranged;
 use serde_json::{Map, Value, json};
 
-use crate::analyze::{DETAIL_LIMIT, SUMMARY_LIMIT, fragments, tree, vendored};
+use crate::analyze::{DETAIL_LIMIT, SUMMARY_LIMIT, excluded, fragments, tree};
 use crate::lexer::literal_lines;
 use crate::pytokenize;
 
@@ -532,7 +532,7 @@ pub fn find_comments(path: &str, exclude: &str, detail: bool) -> Result<Value, S
     let mut hits: Vec<(&str, Vec<Value>)> = KINDS.iter().map(|kind| (*kind, Vec::new())).collect();
     let mut scanned = 0;
     for entry in tree(path) {
-        if !entry.path.is_file() || vendored(&entry.full, &fragments) || families(&entry.suffix).is_empty() {
+        if !entry.path.is_file() || excluded(&entry.full, &fragments) || families(&entry.suffix).is_empty() {
             continue;
         }
         scanned += 1;

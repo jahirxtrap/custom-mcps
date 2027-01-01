@@ -1,13 +1,12 @@
 use std::collections::HashMap;
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::LazyLock;
 
 use compat::{PyText, clip, file_name, py_join, py_path, read_text, relative_native, splitlines, suffix};
 use fancy_regex::Regex;
 use serde_json::{Map, Value, json};
 
-use crate::analyze::{DETAIL_LIMIT, SUMMARY_LIMIT, exercise, fragments, skipped, vendored};
+use crate::analyze::{DETAIL_LIMIT, SUMMARY_LIMIT, excluded, exercise, fragments};
 
 pub const EXTENSIONS: [&str; 19] = [
     ".py", ".sql", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".java", ".kt", ".kts", ".go", ".rs", ".cs",
@@ -227,36 +226,6 @@ fn guarded(line: &str, width: usize) -> bool {
     Regex::new(&format!(r"(?i)\bCASE\s+WHEN\b.*{bound}")).is_ok_and(|regex| hit(&regex, line))
 }
 
-fn walk(folder: &Path, found: &mut Vec<PathBuf>) {
-    let Ok(listing) = fs::read_dir(folder) else { return };
-    let children: Vec<fs::DirEntry> = listing.filter_map(Result::ok).collect();
-    let mut folders = Vec::new();
-    for entry in &children {
-        let path = entry.path();
-        if path.is_dir() {
-            if !entry.file_type().is_ok_and(|kind| kind.is_symlink()) {
-                folders.push((entry.file_name().to_string_lossy().into_owned(), path));
-            }
-        } else {
-            found.push(path);
-        }
-    }
-    for (name, path) in folders {
-        if !skipped(&name) {
-            walk(&path, found);
-        }
-    }
-}
-
-fn files(base: &Path) -> Vec<PathBuf> {
-    if base.is_file() {
-        return vec![base.to_path_buf()];
-    }
-    let mut found = Vec::new();
-    walk(base, &mut found);
-    found
-}
-
 fn version(name: &str) -> u128 {
     VERSION
         .captures(name)
@@ -457,7 +426,7 @@ pub fn find_limits(path: &str, exclude: &str, detail: bool) -> Result<Value, Str
     let mut collected: Vec<Collected> = Vec::new();
     let mut latest: HashMap<Key, Position> = HashMap::new();
     let mut scanned = 0;
-    for file in files(base) {
+    for file in sources::files(base) {
         let name = file_name(&file);
         if !EXTENSIONS.contains(&suffix(&name).to_lowercase().as_str()) {
             continue;
@@ -468,7 +437,7 @@ pub fn find_limits(path: &str, exclude: &str, detail: bool) -> Result<Value, Str
             py_path(path)
         };
         let full = if is_dir { py_join(path, &rel) } else { py_path(path) };
-        if vendored(&full, &fragments) || exercise(&rel) {
+        if excluded(&full, &fragments) || exercise(&rel) {
             continue;
         }
         scanned += 1;

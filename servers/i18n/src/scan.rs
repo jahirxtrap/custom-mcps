@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use fancy_regex::Regex;
 use serde_json::{Value, json};
 
-use compat::suffix;
+use compat::{file_name, suffix};
 
 use crate::diff::{first, no_locales};
 use crate::parse::{base_key, layout, load_catalog, pick_base};
@@ -20,47 +20,21 @@ const PREFIXES: [&str; 2] = [
     r"`([A-Za-z0-9_.:-]+[_.:-])\$\{",
     r#"(["'])([A-Za-z0-9_.:-]+[_.:-])\1\s*\+"#,
 ];
-const SKIP_DIRS: [&str; 13] = [
-    ".expo",
-    ".git",
-    ".next",
-    ".turbo",
-    ".venv",
-    "__pycache__",
-    "build",
-    "dist",
-    "generated",
-    "node_modules",
-    "out",
-    "target",
-    "vendor",
-];
 const UNUSED_NOTE: &str = "A plural resolves through any of its forms, and an unprefixed key resolves to the default \
 namespace, which is exempt from the dead-key report because it is the catalogue. A key the code names as a whole \
 string (a map, a table, a list of labels) or that starts with a prefix the code builds keys from (`PREFIX_${x}`, \
 \"PREFIX_\" + x) counts as used: referenced says how many only those keep alive. Pass `ignore` for keys a variable \
 names any other way.";
 
-fn source_files(base: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
+fn source_files(base: &Path) -> Result<Vec<PathBuf>, String> {
     if base.is_file() {
-        out.push(base.to_path_buf());
-        return Ok(());
+        return Ok(vec![base.to_path_buf()]);
     }
-    let listing = fs::read_dir(base).map_err(|error| format!("{}: {error}", base.display()))?;
-    for entry in listing {
-        let entry = entry.map_err(|error| format!("{}: {error}", base.display()))?;
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if SKIP_DIRS.contains(&name.as_str()) {
-            continue;
-        }
-        let path = entry.path();
-        if path.is_dir() {
-            source_files(&path, out)?;
-        } else if SOURCE_SUFFIXES.contains(&suffix(&name)) {
-            out.push(path);
-        }
-    }
-    Ok(())
+    fs::read_dir(base).map_err(|error| format!("{}: {error}", base.display()))?;
+    Ok(sources::files(base)
+        .into_iter()
+        .filter(|path| SOURCE_SUFFIXES.contains(&suffix(&file_name(path))))
+        .collect())
 }
 
 fn compiled(patterns: &[String]) -> Result<Vec<Regex>, String> {
@@ -91,10 +65,8 @@ fn last_group(regex: &Regex, text: &str) -> Vec<String> {
 pub fn named_keys(src: &str) -> Result<Named, String> {
     let literal = Regex::new(LITERAL).map_err(|error| error.to_string())?;
     let prefixes = compiled(&PREFIXES.map(String::from))?;
-    let mut files = Vec::new();
-    source_files(Path::new(src), &mut files)?;
     let mut named = Named::default();
-    for file in files {
+    for file in source_files(Path::new(src))? {
         let bytes = fs::read(&file).map_err(|error| format!("{}: {error}", file.display()))?;
         let text = universal_newlines(&String::from_utf8_lossy(&bytes));
         for found in last_group(&literal, &text) {
@@ -112,10 +84,8 @@ pub fn named_keys(src: &str) -> Result<Named, String> {
 
 pub fn used_keys(src: &str, patterns: &[String]) -> Result<BTreeSet<String>, String> {
     let regexes = compiled(patterns)?;
-    let mut files = Vec::new();
-    source_files(Path::new(src), &mut files)?;
     let mut found = BTreeSet::new();
-    for file in files {
+    for file in source_files(Path::new(src))? {
         let bytes = fs::read(&file).map_err(|error| format!("{}: {error}", file.display()))?;
         let text = universal_newlines(&String::from_utf8_lossy(&bytes));
         for regex in &regexes {

@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -16,7 +15,6 @@ use crate::re::{captures, pattern};
 
 const TRAILING: &str = ".,;:!?)]}*>»";
 const TEXT_EXT: &[&str] = &[".bib", ".md", ".txt", ".py", ".json", ".html", ".tex", ".rst"];
-const SKIP_DIRS: &[&str] = &[".git", "node_modules", "__pycache__", ".venv", "venv", "build", "dist"];
 const SECRET_WORDS: &[&str] = &[
     "token",
     "key",
@@ -89,36 +87,15 @@ fn extract_urls(text: &str) -> Vec<String> {
     found
 }
 
-fn walk(folder: &Path, found: &mut Vec<PathBuf>) {
-    let Ok(listing) = fs::read_dir(folder) else { return };
-    for entry in listing.filter_map(Result::ok) {
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if SKIP_DIRS.contains(&name.as_str()) {
-            continue;
-        }
-        let path = entry.path();
-        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-            walk(&path, found);
-        } else if path.is_file() && TEXT_EXT.contains(&compat::suffix(&name).to_lowercase().as_str()) {
-            found.push(path);
-        }
-    }
-}
-
 fn files(base: &Path) -> Vec<PathBuf> {
     if base.is_file() {
         return vec![base.to_path_buf()];
     }
-    let mut found = Vec::new();
-    walk(base, &mut found);
-    found.sort_by_cached_key(|path| {
-        path.strip_prefix(base)
-            .unwrap_or(path)
-            .components()
-            .map(|part| compat::order_key(&part.as_os_str().to_string_lossy()))
-            .collect::<Vec<_>>()
-    });
-    found
+    let readable = |path: &PathBuf| {
+        let suffix = compat::suffix(&compat::file_name(path)).to_lowercase();
+        TEXT_EXT.contains(&suffix.as_str())
+    };
+    sources::files(base).into_iter().filter(readable).collect()
 }
 
 fn bare(url: &str) -> String {
@@ -451,6 +428,7 @@ fn check_with(net: &dyn Net, text: &str, path: &str) -> Result<Value, String> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
     use std::sync::Mutex;
 
     use super::*;

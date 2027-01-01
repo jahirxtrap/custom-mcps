@@ -11,7 +11,7 @@ host app dependency. Each server lives in `servers/<name>/`, and that folder is 
 ```
 custom-mcps/
 ├── .claude-plugin/marketplace.json   # the plugin marketplace: one entry per server
-├── Cargo.toml                    # workspace: crates/* (compat, pyworker, web) and servers/*
+├── Cargo.toml                    # workspace: crates/* (compat, pyworker, sources, web) and servers/*
 ├── pyproject.toml                # uv workspace (virtual): the servers' Python parts and the test tools
 └── servers/<name>/               # one server = one plugin
     ├── .claude-plugin/plugin.json    # the server as a Claude Code plugin
@@ -69,6 +69,10 @@ custom-mcps/
   `${CLAUDE_PLUGIN_ROOT}` and `scripts/register.py` to the server folder. `crates/pyworker` makes that
   call; `crates/compat` holds the Python semantics every port shares (`int()`/`float()`/`str()` of a
   JSON value, `.get` on a non-dict, iteration, pathlib text, float repr and rounding).
+- **A project's own files.** Every server that reads a source tree lists it with `crates/sources`,
+  never with its own list of folders to skip. A folder is foreign by what it is: git ignores it, its
+  tool left a mark inside (`CACHEDIR.TAG`, `pyvenv.cfg`…), it is the output that the manifest beside
+  it makes (`build` next to `build.gradle`, unless git keeps files there), or `.gitattributes` says so.
 - **Transport.** Every server is **stdio**; the client launches the process
   on demand and tears it down on close. No port, nothing long-running.
 - **Packaging.** A Python part builds with `hatchling` (`packages = ["worker/<pkg>"]`) and joins the

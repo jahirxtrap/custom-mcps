@@ -14,17 +14,6 @@ pub const BUILDS: [&str; 2] = ["build.gradle", "build.gradle.kts"];
 const MODID_KEYS: [&str; 3] = ["mod_id", "modid", "archives_base_name"];
 const MC_KEYS: [&str; 3] = ["minecraft_version", "mc_version", "minecraftVersion"];
 const DEPTH: usize = 2;
-const SKIP_DIRS: [&str; 9] = [
-    ".git",
-    ".gradle",
-    ".idea",
-    "build",
-    "run",
-    "out",
-    "bin",
-    "src",
-    "node_modules",
-];
 static VERSION_DIR: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^(?P<modid>.+)-(?P<version>\d[\w.]*)-multi(?=\n?$)").expect("version folder pattern")
 });
@@ -76,7 +65,7 @@ fn walk(folder: &Path, depth: usize, found: &mut Vec<PathBuf>) {
         return;
     }
     for (name, child) in entries(folder) {
-        if child.is_dir() && !SKIP_DIRS.contains(&name.as_str()) && !name.starts_with('.') {
+        if child.is_dir() && !name.starts_with('.') && !sources::foreign(&child) {
             walk(&child, depth - 1, found);
         }
     }

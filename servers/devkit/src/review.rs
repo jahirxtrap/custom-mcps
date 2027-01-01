@@ -1,8 +1,10 @@
 use std::collections::HashMap;
+use std::path::Path;
 
 use compat::{read_text, round_to, splitlines, suffix};
 use indexmap::IndexMap;
 use serde_json::{Map, Value, json};
+use sources::Project;
 
 use crate::analyze::{self, DETAIL_LIMIT};
 use crate::comments::{families, review_text};
@@ -53,7 +55,7 @@ fn with_file(file: &str, finding: Map<String, Value>) -> Value {
 fn json_majority(root: &str, fragments: &[String]) -> Result<Option<String>, String> {
     let mut counts: IndexMap<String, usize> = IndexMap::new();
     for entry in analyze::tree(root) {
-        if entry.suffix == ".json" && entry.path.is_file() && !analyze::vendored(&entry.full, fragments) {
+        if entry.suffix == ".json" && !analyze::excluded(&entry.full, fragments) {
             let style = analyze::json_indent(&read_text(&entry.path)?);
             if style != "flat" {
                 *counts.entry(style).or_insert(0) += 1;
@@ -68,6 +70,7 @@ fn json_majority(root: &str, fragments: &[String]) -> Result<Option<String>, Str
 
 struct Scope<'a> {
     root: &'a str,
+    project: Project,
     fragments: Vec<String>,
     allow: Vec<String>,
     json_majority: Option<Option<String>>,
@@ -87,7 +90,8 @@ fn review_file(report: &mut Report, scope: &mut Scope, file: &str, ranges: &[(us
     let Some(entry) = analyze::tree(&full).into_iter().next() else {
         return Ok(false);
     };
-    if !entry.path.is_file() || analyze::vendored(&entry.full, &scope.fragments) {
+    let own = entry.path.is_file() && scope.project.owns(&entry.path);
+    if !own || analyze::excluded(&entry.full, &scope.fragments) {
         return Ok(false);
     }
     let text = read_text(&entry.path)?;
@@ -215,6 +219,7 @@ pub fn review(path: &str, base: &str, exclude: &str, with_linters: bool) -> Resu
     let (against, changes) = git::changes(&root, base)?;
     let mut scope = Scope {
         root: &root,
+        project: Project::open(Path::new(&root)),
         fragments: analyze::fragments(exclude),
         allow: analyze::allowed(&[]),
         json_majority: None,

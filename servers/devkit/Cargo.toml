@@ -1,6 +1,6 @@
 [package]
 name = "devkit-mcp"
-version = "0.8.3"
+version = "0.8.4"
 description = "MCP server for development conventions and the checks that verify them."
 edition.workspace = true
 license.workspace = true
@@ -18,4 +18,6 @@ ruff_python_parser.workspace = true
 ruff_text_size.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sources.workspace = true
 tokio.workspace = true
+unicode-normalization.workspace = true

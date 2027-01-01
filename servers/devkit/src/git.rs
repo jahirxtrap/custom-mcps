@@ -1,13 +1,13 @@
 use std::cmp::Reverse;
-use std::io;
 use std::path::Path;
-use std::process::{Command, Output, Stdio};
 use std::sync::LazyLock;
 
 use compat::{PyText, file_name, round_to, splitlines};
 use fancy_regex::Regex;
 use indexmap::IndexMap;
 use serde_json::{Map, Value, json};
+use sources::git;
+use unicode_normalization::UnicodeNormalization;
 
 const RECENT: usize = 10;
 const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
@@ -27,26 +27,10 @@ fn folder(path: &str) -> &str {
     if path.is_empty() { "." } else { path }
 }
 
-fn call(folder: &Path, args: &[&str]) -> io::Result<Output> {
-    Command::new("git")
-        .args([
-            "--no-pager",
-            "-c",
-            "core.quotepath=off",
-            "-c",
-            "safe.bareRepository=explicit",
-            "-C",
-        ])
-        .arg(folder)
-        .args(args)
-        .stdin(Stdio::null())
-        .output()
-}
-
 pub fn keeps(path: &Path) -> bool {
     let folder = path.parent().unwrap_or(Path::new("."));
     let name = format!("./{}", file_name(path));
-    let answer = call(folder, &["check-ignore", "--quiet", "--", &name]).map(|output| output.status.code());
+    let answer = git(folder, &["check-ignore", "--quiet", "--", &name]).map(|output| output.status.code());
     match answer {
         Ok(Some(IGNORED)) => false,
         Ok(Some(NOT_IGNORED)) => true,
@@ -55,7 +39,7 @@ pub fn keeps(path: &Path) -> bool {
 }
 
 fn run(folder: &str, args: &[&str]) -> Result<String, String> {
-    let output = call(Path::new(folder), args).map_err(|error| format!("git: {error}"))?;
+    let output = git(Path::new(folder), args).map_err(|error| format!("git: {error}"))?;
     if !output.status.success() {
         return Err(format!(
             "git {}: {}",
@@ -127,24 +111,40 @@ pub fn changes(root: &str, base: &str) -> Result<(String, Changes), String> {
     Ok((against, changed))
 }
 
-pub fn tracked(root: &str, path: &str) -> bool {
-    let wanted = format!(":(top,icase,literal){path}");
-    run(root, &["ls-files", "--cached", "--", &wanted]).map_or(true, |listed| !listed.py_strip().is_empty())
+fn folded(path: &str) -> String {
+    let path = if cfg!(windows) {
+        path.replace('\\', "/")
+    } else {
+        path.to_string()
+    };
+    path.nfd().flat_map(char::to_uppercase).collect()
+}
+
+fn holds(folder: &str, path: &str) -> bool {
+    path.strip_prefix(folder)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
+pub fn tracked(root: &Path, path: &Path) -> bool {
+    let listed = git(root, &["ls-files", "-z"])
+        .ok()
+        .filter(|output| output.status.success())
+        .and_then(|output| String::from_utf8(output.stdout).ok());
+    let (Some(listed), Some(wanted)) = (listed, path.to_str().map(folded)) else {
+        return true;
+    };
+    listed
+        .split_terminator('\0')
+        .map(folded)
+        .any(|kept| holds(&kept, &wanted) || holds(&wanted, &kept))
 }
 
 pub fn recent_subjects(path: &str, count: i64) -> Result<Vec<String>, String> {
-    let output = Command::new("git")
-        .args([
-            "--no-pager",
-            "-C",
-            folder(path),
-            "log",
-            &format!("-{count}"),
-            "--pretty=format:%s",
-        ])
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|error| format!("git: {error}"))?;
+    let output = git(
+        Path::new(folder(path)),
+        &["log", &format!("-{count}"), "--pretty=format:%s"],
+    )
+    .map_err(|error| format!("git: {error}"))?;
     let text = String::from_utf8_lossy(&output.stdout)
         .replace("\r\n", "\n")
         .replace('\r', "\n");
@@ -199,4 +199,63 @@ pub fn commit_style(path: &str, count: i64) -> Result<Value, String> {
         "lowercase_percent": round_to((100 * lowercase) as f64 / sampled as f64, 1),
         "recent": subjects.iter().take(RECENT).collect::<Vec<_>>(),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    use std::{env, fs};
+
+    use super::*;
+
+    const BLOB: &str = "100644,e69de29bb2d1d6434b8b29ae775ad8c2e48c5391";
+    const SUBMODULE: &str = "160000,4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+
+    #[test]
+    fn what_git_keeps_is_found_however_its_path_is_spelled() {
+        let root = env::temp_dir().join(format!("tracked-{}", compat::uuid_hex()));
+        fs::create_dir_all(&root).expect("folder");
+        let run = |args: &[&str]| assert!(git(&root, args).expect("git").status.success(), "{args:?}");
+        run(&["init", "-q"]);
+        let keep = |kind: &str, name: &str| {
+            run(&["update-index", "--add", "--cacheinfo", &format!("{kind},{name}")]);
+        };
+        keep(BLOB, "envs/tool/pyvenv.cfg");
+        keep(BLOB, "caf\u{e9}/pyvenv.cfg");
+        keep(SUBMODULE, "modules/x");
+        let kept = |name: &str| tracked(&root, Path::new(name));
+        for name in [
+            "envs/tool",
+            "ENVS/Tool",
+            "envs/tool/pyvenv.cfg",
+            "cafe\u{301}",
+            "modules/x/.venv",
+        ] {
+            assert!(kept(name), "{name}");
+        }
+        for name in [".venv", "envs/too", "envs/tool2", "modules/y/.venv"] {
+            assert!(!kept(name), "{name}");
+        }
+        assert!(tracked(&root.join("missing"), Path::new(".venv")));
+        #[cfg(unix)]
+        {
+            use std::ffi::OsStr;
+            use std::os::unix::ffi::OsStrExt;
+
+            keep(BLOB, "odd\\env/pyvenv.cfg");
+            assert!(kept("odd\\env") && !kept("odd/env"));
+            assert!(tracked(&root, Path::new(OsStr::from_bytes(b"env\xff"))));
+        }
+        let mut raw = Command::new("git")
+            .args(["update-index", "--index-info"])
+            .current_dir(&root)
+            .stdin(Stdio::piped())
+            .spawn()
+            .expect("git");
+        let entry = [BLOB.replace(',', " ").as_bytes(), b"\tni\xf1o/pyvenv.cfg\n"].concat();
+        raw.stdin.take().expect("stdin").write_all(&entry).expect("entry");
+        assert!(raw.wait().expect("git").success() && kept("ni\u{f1}o"));
+        fs::remove_dir_all(&root).ok();
+    }
 }

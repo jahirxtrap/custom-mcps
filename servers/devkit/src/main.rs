@@ -161,8 +161,9 @@ impl Devkit {
         Tests, specs, fixtures and mocks are skipped by path, and Rust files from their #[cfg(test)] module on. \
         Compose .dp/.sp spacing is idiomatic and not flagged. Token \
         files are skipped by name or by a theme/tokens/palette parent folder. `allow` = extra filename substrings to \
-        skip; `exclude` = extra path fragments (vendored trees, data folders) on top of \
-        node_modules/.venv/build/generated and components/ui, components/rnr, src/generated."
+        skip; `exclude` = extra path fragments (data folders, copied code). Left out on their own, whatever they are \
+        called: what git ignores, dependency folders, virtual environments, caches, build output, generated code, and \
+        components/ui and components/rnr. Point `path` at one of them to read it anyway."
     )]
     fn find_hardcoded(&self, Parameters(args): Parameters<HardcodedArgs>) -> CallToolResult {
         let allow: Vec<String> = args

@@ -499,7 +499,7 @@ dependencies = [
 
 [[package]]
 name = "devkit-mcp"
-version = "0.8.3"
+version = "0.8.4"
 dependencies = [
  "compat",
  "fancy-regex",
@@ -510,7 +510,9 @@ dependencies = [
  "ruff_text_size",
  "serde",
  "serde_json",
+ "sources",
  "tokio",
+ "unicode-normalization",
 ]
 
 [[package]]
@@ -842,6 +844,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "globset"
+version = "0.4.22"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "71217a07f20b48b4938c14203b77b610f8a7fa6762c3f75394a10c5f31e5aee0"
+dependencies = [
+ "aho-corasick",
+ "bstr",
+ "log",
+ "regex-automata",
+ "regex-syntax",
+]
+
+[[package]]
 name = "half"
 version = "2.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -913,7 +928,7 @@ dependencies = [
 
 [[package]]
 name = "i18n-mcp"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "compat",
  "fancy-regex",
@@ -921,6 +936,7 @@ dependencies = [
  "rmcp",
  "serde",
  "serde_json",
+ "sources",
  "tokio",
 ]
 
@@ -1127,6 +1143,22 @@ checksum = "cb68373c0d6620ef8105e855e7745e18b0d00d3bdb07fb532e434244cdb9a714"
 dependencies = [
  "icu_normalizer",
  "icu_properties",
+]
+
+[[package]]
+name = "ignore"
+version = "0.4.35"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "df0a7d5f105e76bda602bed0a44af048542d3c9af12ec35aaf16f106c6f34270"
+dependencies = [
+ "crossbeam-deque",
+ "globset",
+ "log",
+ "memchr",
+ "regex-automata",
+ "same-file",
+ "walkdir",
+ "winapi-util",
 ]
 
 [[package]]
@@ -1403,7 +1435,7 @@ dependencies = [
 
 [[package]]
 name = "modkit-mcp"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "compat",
  "fancy-regex",
@@ -1411,6 +1443,7 @@ dependencies = [
  "rmcp",
  "serde",
  "serde_json",
+ "sources",
  "tokio",
  "web",
 ]
@@ -2068,6 +2101,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f9c874fb993656d484725d58fbfddb39dfcf98ebcadc1a1d09568aa6b39bafba"
 
 [[package]]
+name = "same-file"
+version = "1.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "93fc1dc3aaa9bfed95e02e6eadabb4baf7e3078b0bd1b4d7b6b0b68378900502"
+dependencies = [
+ "winapi-util",
+]
+
+[[package]]
 name = "schemars"
 version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2251,6 +2293,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "sources"
+version = "0.1.0"
+dependencies = [
+ "compat",
+ "ignore",
+]
+
+[[package]]
 name = "stable_deref_trait"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2293,7 +2343,7 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
 name = "study-mcp"
-version = "0.12.4"
+version = "0.12.5"
 dependencies = [
  "base64",
  "compat",
@@ -2317,6 +2367,7 @@ dependencies = [
  "serde",
  "serde_json",
  "skrifa",
+ "sources",
  "tiny-skia",
  "tokio",
  "unicode-normalization",
@@ -2548,7 +2599,7 @@ checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 
 [[package]]
 name = "uikit-mcp"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "base64",
  "compat",
@@ -2559,6 +2610,7 @@ dependencies = [
  "roxmltree",
  "serde",
  "serde_json",
+ "sources",
  "tokio",
  "ureq",
  "web",
@@ -2735,6 +2787,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "walkdir"
+version = "2.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b42e295b7452c4604982280d8586001fcad9b8b201cac67bca9771e7a7475403"
+dependencies = [
+ "same-file",
+ "winapi-util",
+]
+
+[[package]]
 name = "wasi"
 version = "0.11.1+wasi-snapshot-preview1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2812,6 +2874,15 @@ name = "weezl"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d4ca08e5ef825b65b056d9efbd95c8750683f0a6d0466d02e96dc2e4e360f3d2"
+
+[[package]]
+name = "winapi-util"
+version = "0.1.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
+dependencies = [
+ "windows-sys 0.61.2",
+]
 
 [[package]]
 name = "winarm-cpufeatures"

@@ -16,7 +16,6 @@ use crate::git;
 const TIMEOUT: Duration = Duration::from_secs(300);
 const MESSAGE_LIMIT: usize = 300;
 const ERROR_LINES: usize = 4;
-const VENVS: [&str; 2] = [".venv", "venv"];
 const PYTHON: &[&str] = &[".py", ".pyi"];
 const SCRIPTS: &[&str] = &[
     ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".vue", ".svelte",
@@ -229,22 +228,22 @@ fn inside<'a>(start: &'a Path, root: &'a Path) -> impl Iterator<Item = &'a Path>
 }
 
 fn installed(root: &Path, environment: &Path) -> bool {
+    let cloned = environment.join(".git").exists();
     environment
         .strip_prefix(root)
-        .is_ok_and(|inner| !git::tracked(&posix(root), &posix(inner)))
+        .is_ok_and(|inner| !cloned && !git::tracked(root, inner))
 }
 
 fn committed_target(root: &Path, path: &Path) -> bool {
     let (Ok(real), Ok(base)) = (fs::canonicalize(path), fs::canonicalize(root)) else {
         return true;
     };
-    real.strip_prefix(&base)
-        .is_ok_and(|inner| git::tracked(&posix(root), &posix(inner)))
+    real.strip_prefix(&base).is_ok_and(|inner| git::tracked(root, inner))
 }
 
-fn installed_tool(folder: &Path, root: &Path, environments: &[&str], tool: &Path) -> Option<PathBuf> {
+fn installed_tool(folder: &Path, root: &Path, places: fn(&Path) -> Vec<PathBuf>, tool: &Path) -> Option<PathBuf> {
     inside(folder, root)
-        .flat_map(|dir| environments.iter().map(|name| dir.join(name)))
+        .flat_map(places)
         .map(|environment| (environment.join(tool), environment))
         .find(|(path, environment)| path.is_file() && installed(root, environment) && !committed_target(root, path))
         .map(|(path, _)| path)
@@ -256,13 +255,14 @@ fn python_tool(folder: &Path, root: &Path, name: &str) -> Option<PathBuf> {
     } else {
         Path::new("bin").join(name)
     };
-    installed_tool(folder, root, &VENVS, &tool)
+    installed_tool(folder, root, sources::environments, &tool)
 }
 
 fn node_script(folder: &Path, root: &Path, package: &str, script: &str) -> Result<(PathBuf, PathBuf), String> {
     let node = which("node").ok_or("node is not on PATH")?;
     let tool = Path::new(package).join(script);
-    let found = installed_tool(folder, root, &["node_modules"], &tool).ok_or_else(|| {
+    let modules = |dir: &Path| vec![dir.join("node_modules")];
+    let found = installed_tool(folder, root, modules, &tool).ok_or_else(|| {
         format!("{package} is configured here but not installed in node_modules (one committed to the repo is not run)")
     })?;
     Ok((node, found))

@@ -27,6 +27,16 @@ which the Python version reported.
 | `find_comments` | What the no-comments rule forbids: every comment (directives excepted) and the docstrings over one line or 100 characters, repeating their name or carrying rationale. Python by tokenizer and ast; `//`, `/* */`, `<!-- -->`, `--`, `#` families by line. |
 | `find_limits` | Hard capacities a growing value will hit: `lpad`/`rpad`/`to_char` that cut a longer value, years reduced to two digits, length caps under a realistic floor on values issued outside, 16-bit integers on counters, `LIMIT`s in jobs with no paging, next numbers from `COUNT(*) + 1`. Each hit says what it holds; migrations are read in order. |
 
+## What gets read
+
+Only the project's own files. A folder is left out for what it is, whatever it is called: git ignores
+it, its tool left a mark inside (`CACHEDIR.TAG`, `pyvenv.cfg`, `.package-lock.json`…), it is the output
+of the manifest beside it (`build` next to `build.gradle`, `target` next to `Cargo.toml`), or the
+project declares it in `.gitattributes` (`linguist-generated`, `linguist-vendored`). Names that already
+mean someone else's code (`node_modules`, `vendor`, `third_party`, `generated`, `dist`) count too, and
+`-linguist-vendored` brings one back. A `build` folder whose files git keeps is source and is read, and
+so is any folder passed as `path`.
+
 ## The core rules arrive on their own
 
 The plugin ships a `SessionStart` hook (`hooks/hooks.json`) that prints the four core topics

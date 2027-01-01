@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/compat", "crates/pyworker", "crates/web", "servers/buildkit", "servers/devkit", "servers/i18n", "servers/modkit", "servers/pixelart", "servers/sfx", "servers/study", "servers/uikit"]
+members = ["crates/compat", "crates/pyworker", "crates/sources", "crates/web","servers/buildkit", "servers/devkit", "servers/i18n", "servers/modkit", "servers/pixelart", "servers/sfx", "servers/study", "servers/uikit"]
 resolver = "3"
 
 [workspace.package]
@@ -15,6 +15,7 @@ entities = "1.0"
 fancy-regex = "0.21"
 fast_image_resize = "6.2"
 hayagriva = { git = "https://github.com/typst/hayagriva", rev = "bcf5ffe14261bc79ddd39260884e82004553632a", default-features = false, features = ["archive"] }
+ignore = "0.4.35"
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "pnm", "tga", "tiff", "webp"] }
 indexmap = { version = "2.15", features = ["serde"] }
 libdeflater = "1.25"
@@ -34,6 +35,7 @@ roxmltree = "0.21"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["arbitrary_precision", "preserve_order"] }
 skrifa = "0.50"
+sources = { path = "crates/sources" }
 tiny-skia = "0.12"
 tokio = { version = "1.55", features = ["io-std", "macros", "rt"] }
 unicode-normalization = "0.1.26"

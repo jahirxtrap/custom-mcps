@@ -145,14 +145,51 @@ def test_review_runs_linters_on_half_the_cores_at_most(devkit, tmp_path):
     assert together <= max(1, cores // 2)
 
 
+def _environment(folder: Path) -> None:
+    tool = folder / ("Scripts/mypy.exe" if os.name == "nt" else "bin/mypy")
+    tool.parent.mkdir(parents=True)
+    shutil.copy(sys.executable, tool)
+    (folder / "pyvenv.cfg").write_text("version = 3.11\n", encoding="utf-8")
+
+
+def test_review_finds_the_environment_by_what_it_is_not_by_its_name(devkit, tmp_path):
+    git = _repo(tmp_path)
+    (tmp_path / "pyproject.toml").write_text("[tool.mypy]\nstrict = true\n", encoding="utf-8")
+    (tmp_path / "app.py").write_text("value = 1\n", encoding="utf-8")
+    (tmp_path / ".gitignore").write_text(".anything/\n", encoding="utf-8")
+    git("add", ".")
+    git("commit", "-q", "-m", "init")
+    (tmp_path / "app.py").write_text("value = 2\n", encoding="utf-8")
+    _environment(tmp_path / "clone")
+    _repo(tmp_path / "clone")
+    mypy = devkit.call("review", path=str(tmp_path), linters=True)["linters"][0]
+    assert mypy["linter"] == "mypy" and "not installed" in mypy["error"]
+    _environment(tmp_path / ".anything")
+    mypy = devkit.call("review", path=str(tmp_path), linters=True)["linters"][0]
+    assert "not installed" not in mypy["error"]
+
+
+def test_checks_read_the_project_and_not_what_its_tools_left_there(devkit, tmp_path):
+    line = "const color = '#ff8800'\n"
+    for name in ("src/app.js", "scripts/build/pack.js", ".anything/lib/a.js", "env-x/lib/a.js", "web/build/made.js"):
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(line, encoding="utf-8")
+    (tmp_path / ".gitignore").write_text(".anything/\n", encoding="utf-8")
+    (tmp_path / "env-x" / "pyvenv.cfg").write_text("", encoding="utf-8")
+    (tmp_path / "web" / "package.json").write_text("{}", encoding="utf-8")
+    hits = devkit.call("find_hardcoded", path=str(tmp_path))["hits"]
+    assert [Path(hit["file"]).as_posix() for hit in hits] == ["scripts/build/pack.js", "src/app.js"]
+    inside = devkit.call("find_hardcoded", path=str(tmp_path / "web" / "build"))["hits"]
+    assert [hit["file"] for hit in inside] == ["made.js"]
+
+
 def test_review_never_runs_an_environment_committed_to_the_repo(devkit, tmp_path):
     git = _repo(tmp_path)
-    tool = tmp_path / ".venv" / ("Scripts/mypy.exe" if os.name == "nt" else "bin/mypy")
+    _environment(tmp_path / ".venv")
     script = tmp_path / "node_modules" / "eslint" / "bin" / "eslint.js"
     marker = tmp_path / "ran.txt"
-    for path in (tool, script):
-        path.parent.mkdir(parents=True)
-    shutil.copy(sys.executable, tool)
+    script.parent.mkdir(parents=True)
     script.write_text(f"require('fs').writeFileSync({json.dumps(str(marker))}, 'ran')\n", encoding="utf-8")
     (tmp_path / "pyproject.toml").write_text("[tool.mypy]\nstrict = true\n", encoding="utf-8")
     (tmp_path / "eslint.config.js").write_text("module.exports = [];\n", encoding="utf-8")

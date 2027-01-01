@@ -7,24 +7,6 @@ use serde_json::{Value, json};
 use crate::py;
 use crate::re::{Regex, findall, pattern};
 
-const SKIP_DIRS: &[&str] = &[
-    ".expo",
-    ".git",
-    ".next",
-    ".nuxt",
-    ".svelte-kit",
-    ".turbo",
-    ".venv",
-    "__pycache__",
-    "build",
-    "coverage",
-    "dist",
-    "generated",
-    "node_modules",
-    "out",
-    "target",
-    "venv",
-];
 const SOURCE_EXT: &[&str] = &[".ts", ".tsx", ".js", ".jsx", ".svelte", ".vue", ".html", ".kt"];
 const TAILWIND_WORDS: &[&str] = &[
     "center",
@@ -65,29 +47,14 @@ static VARIANT: LazyLock<Regex> = LazyLock::new(|| pattern(r#"\A\s*([\w-]+)\s*:\
 static SEPARATORS: LazyLock<Regex> = LazyLock::new(|| pattern(r"[-_\s]"));
 
 pub fn source_files(base: &Path) -> Result<Vec<PathBuf>, String> {
-    let mut found = Vec::new();
     if base.is_file() {
-        found.push(base.to_path_buf());
-    } else {
-        collect(base, &mut found)?;
+        return Ok(vec![base.to_path_buf()]);
     }
-    Ok(found)
-}
-
-fn collect(folder: &Path, found: &mut Vec<PathBuf>) -> Result<(), String> {
-    let listing = std::fs::read_dir(folder).map_err(|error| format!("{}: {error}", folder.display()))?;
-    for entry in listing.filter_map(Result::ok) {
-        let path = entry.path();
-        if SKIP_DIRS.contains(&compat::file_name(&path).as_str()) {
-            continue;
-        }
-        if path.is_dir() {
-            collect(&path, found)?;
-        } else if SOURCE_EXT.contains(&py::suffix(&path).as_str()) {
-            found.push(path);
-        }
-    }
-    Ok(())
+    std::fs::read_dir(base).map_err(|error| format!("{}: {error}", base.display()))?;
+    Ok(sources::files(base)
+        .into_iter()
+        .filter(|path| SOURCE_EXT.contains(&py::suffix(path).as_str()))
+        .collect())
 }
 
 pub fn is_digit(text: &str) -> bool {

@@ -3,53 +3,14 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-use compat::{PyText, clip, file_name, py_join, py_path, read_text, relative_native, rglob, splitlines, suffix};
+use compat::{PyText, clip, file_name, py_join, py_path, read_text, relative_native, splitlines, suffix};
 use fancy_regex::Regex;
 use indexmap::IndexMap;
 use serde_json::{Map, Value, json};
 
 pub const SUMMARY_LIMIT: usize = 25;
 pub const DETAIL_LIMIT: usize = 100;
-pub const SKIP_DIRS: [&str; 37] = [
-    ".angular",
-    ".cache",
-    ".cxx",
-    ".dart_tool",
-    ".eggs",
-    ".expo",
-    ".git",
-    ".gradle",
-    ".idea",
-    ".kotlin",
-    ".mypy_cache",
-    ".next",
-    ".nox",
-    ".nuxt",
-    ".parcel-cache",
-    ".pnpm-store",
-    ".pytest_cache",
-    ".ruff_cache",
-    ".serena",
-    ".svelte-check",
-    ".svelte-kit",
-    ".tox",
-    ".turbo",
-    ".venv",
-    ".yarn",
-    "__pycache__",
-    "build",
-    "coverage",
-    "dist",
-    "generated",
-    "node_modules",
-    "out",
-    "site-packages",
-    "target",
-    "third_party",
-    "vendor",
-    "venv",
-];
-const VENDORED_PATHS: [&str; 3] = ["components/ui/", "components/rnr/", "src/generated/"];
+const COPIED_COMPONENTS: [&str; 2] = ["components/ui/", "components/rnr/"];
 const CODE_EXT: [&str; 19] = [
     ".java", ".kt", ".kts", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".svelte", ".vue", ".gd", ".py", ".rs",
     ".go", ".cs", ".dart", ".swift", ".scala",
@@ -170,21 +131,14 @@ pub fn fragments(exclude: &str) -> Vec<String> {
         .split(',')
         .map(|item| item.py_strip().replace('\\', "/"))
         .filter(|item| !item.is_empty());
-    VENDORED_PATHS
+    COPIED_COMPONENTS
         .iter()
         .map(|item| item.to_string())
         .chain(extra)
         .collect()
 }
 
-pub fn skipped(name: &str) -> bool {
-    SKIP_DIRS.contains(&name)
-}
-
-pub fn vendored(full: &str, fragments: &[String]) -> bool {
-    if full.split(['/', '\\']).any(skipped) {
-        return true;
-    }
+pub fn excluded(full: &str, fragments: &[String]) -> bool {
     let posix = full.replace('\\', "/");
     fragments.iter().any(|fragment| posix.contains(fragment.as_str()))
 }
@@ -206,7 +160,7 @@ pub fn tree(path: &str) -> Vec<Entry> {
     if !base.is_dir() {
         return vec![entry(base.to_path_buf(), py_path(path), py_path(path))];
     }
-    rglob(base, "")
+    sources::files(base)
         .into_iter()
         .map(|file| {
             let rel = relative_native(&file, base);
@@ -349,7 +303,7 @@ pub fn find_hardcoded(path: &str, allow: &[String], exclude: &str) -> Result<Val
     for entry in tree(path) {
         if !entry.path.is_file()
             || !color_file(&entry.suffix)
-            || vendored(&entry.full, &fragments)
+            || excluded(&entry.full, &fragments)
             || token_file(&entry, &allow)
             || exercise(&entry.rel)
         {
@@ -448,7 +402,7 @@ pub fn find_inconsistent(path: &str, rare: i64, grid: i64, exclude: &str) -> Res
     let mut arbitrary = Vec::new();
     let mut scanned = 0;
     for entry in tree(path) {
-        if !code_file(&entry) || vendored(&entry.full, &fragments) {
+        if !code_file(&entry) || excluded(&entry.full, &fragments) {
             continue;
         }
         let lowered = entry.name.to_lowercase();
@@ -630,7 +584,7 @@ pub fn find_format(path: &str, exclude: &str, detail: bool) -> Result<Value, Str
     let mut json_files: Vec<(String, String, bool)> = Vec::new();
     let (mut code_scanned, mut json_scanned) = (0, 0);
     for entry in tree(path) {
-        if !entry.path.is_file() || vendored(&entry.full, &fragments) {
+        if !entry.path.is_file() || excluded(&entry.full, &fragments) {
             continue;
         }
         let text = read_text(&entry.path)?;
@@ -694,7 +648,7 @@ pub fn find_format(path: &str, exclude: &str, detail: bool) -> Result<Value, Str
 pub fn duplicate_blocks(path: &str, window: i64, fragments: &[String]) -> Result<Vec<Block>, String> {
     let mut seen: IndexMap<String, Vec<(String, usize)>> = IndexMap::new();
     for entry in tree(path) {
-        if !code_file(&entry) || vendored(&entry.full, fragments) {
+        if !code_file(&entry) || excluded(&entry.full, fragments) {
             continue;
         }
         let text = read_text(&entry.path)?;

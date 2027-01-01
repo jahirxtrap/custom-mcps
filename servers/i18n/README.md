@@ -46,8 +46,8 @@ On the namespaced layout an unprefixed `t("save")` resolves to `default_ns` (`co
 that namespace is **exempt from the dead-key report** because it is the shared catalogue and may
 legitimately run ahead of its callers. `ignore` takes the keys only a variable ever names — one
 per enum value the API publishes. `patterns` is an optional JSON array of regexes (default
-matches `t("KEY")` and `tr("KEY")`). Vendored trees (`node_modules`, `dist`, `.next`, …) are
-skipped.
+matches `t("KEY")` and `tr("KEY")`). What is not the project's own source is skipped whatever its
+folder is called: what git ignores, dependencies, virtual environments, caches and build output.
 
 ## Output contract
 
